@@ -169,15 +169,14 @@ router.get('/public/campaigns', (req, res) => {
       ends_at: pr.ends_at || null
     }));
 
-  const secProfile = getHostSecurityProfile(req);
   const otpPublicPolicy = {
-    otp_length: Number(db.otp_settings?.otp_length || 6),
-    resend_cooldown_seconds: Number(db.otp_settings?.resend_cooldown_seconds || 60),
-    flows: db.otp_settings?.flows || {},
-    channels: db.otp_settings?.channels || { email: true, phone: true, whatsapp: true },
-    student_otp_required: Boolean(db.otp_settings?.flows?.student_registration || (db.otp_settings?.auto_require_on_domain !== false && secProfile.is_hosted_domain)),
-    agent_otp_required: Boolean(db.otp_settings?.flows?.agent_registration || (db.otp_settings?.auto_require_on_domain !== false && secProfile.is_hosted_domain)),
-    login_otp_required: Boolean(db.otp_settings?.flows?.login),
+    otp_length: 6,
+    resend_cooldown_seconds: 60,
+    flows: {},
+    channels: {},
+    student_otp_required: false,
+    agent_otp_required: false,
+    login_otp_required: false,
     email_configured: Boolean(db.email_settings?.is_configured && db.email_settings?.is_verified)
   };
 
@@ -579,35 +578,15 @@ router.get('/admin/email-logs', requireAdminPerm('email_otp'), (_req, res) => {
 });
 
 router.get('/admin/otp-settings', requireAdminPerm('email_otp'), (_req, res) => {
-  return sendOk(res, 'OTP policy configuration loaded.', { otp_settings: getOtpSettings() });
+  return sendErr(res, 'OTP settings have been removed from this platform.', 410, ['OTP_DISABLED']);
 });
 
-router.patch('/admin/otp-settings', verifySameOriginMutation, requireAdminPerm('email_otp'), (req, res) => {
-  try {
-    const updated = updateOtpSettings(req.body || {}, req.user.id);
-    broadcastCampaignUpdate('otp_policy:updated', { flows: updated.flows });
-    return sendOk(res, 'OTP flows and verification rules updated.', { otp_settings: updated });
-  } catch (err) {
-    return sendErr(res, err.message, 400);
-  }
+router.patch('/admin/otp-settings', verifySameOriginMutation, requireAdminPerm('email_otp'), (_req, res) => {
+  return sendErr(res, 'OTP settings have been removed from this platform.', 410, ['OTP_DISABLED']);
 });
 
-router.post('/admin/otp-settings/test-send', verifySameOriginMutation, requireAdminPerm('email_otp'), async (req, res) => {
-  try {
-    const channel = String(req.body?.channel || 'EMAIL').toUpperCase();
-    const target = sanitizeText(req.body?.target || req.user.email, 160);
-    const out = await issueOtpChallengeWithPolicy({
-      req,
-      channel,
-      target,
-      flow: 'admin_test',
-      userId: req.user.id,
-      lang: req.body?.lang === 'ur' ? 'ur' : 'en'
-    });
-    return sendOk(res, `OTP test dispatched via ${channel} (${out.delivery_status}).`, out);
-  } catch (err) {
-    return sendErr(res, err.message, 400);
-  }
+router.post('/admin/otp-settings/test-send', verifySameOriginMutation, requireAdminPerm('email_otp'), (_req, res) => {
+  return sendErr(res, 'OTP settings have been removed from this platform.', 410, ['OTP_DISABLED']);
 });
 
 // ── ADMIN: ANNOUNCEMENT BARS, PROMOTIONS, POPUPS ────────────────────────────

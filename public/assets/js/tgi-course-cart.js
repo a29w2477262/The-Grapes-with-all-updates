@@ -731,38 +731,59 @@
     return { destroy: unsub, refresh: renderGrid };
   }
 
-  // ── SIGNUP PAGE: STICKY CHECKOUT CART SUMMARY ──────────────────────────────
+  // ── SIGNUP PAGE: SELECTED COURSES SUMMARY (ABOVE SIGNUP FORM WITH THUMBNAILS) ─
   function mountCheckoutCartSummary(mountEl) {
     if (!mountEl) return null;
+
+    function scrollToOtherCourses() {
+      document.getElementById('courseSelectionSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
 
     function render() {
       mountEl.textContent = '';
       const items = getDetailedItems();
 
-      const header = el('div', 'flex items-center justify-between gap-2 pb-3 border-b border-light-outline-variant');
-      header.appendChild(el('h2', 'font-title text-title-lg text-light-on-surface', 'Your Order Summary'));
-      header.appendChild(el('span', 'text-[12px] font-medium text-light-on-surface-variant tabular-nums', `${items.length} course${items.length === 1 ? '' : 's'}`));
+      const header = el('div', 'flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-light-outline-variant');
+      const titleGroup = el('div', 'flex items-center gap-2');
+      const hIco = el('span', 'material-symbols-outlined text-[20px] text-light-primary', 'shopping_cart_checkout');
+      hIco.setAttribute('aria-hidden', 'true');
+      titleGroup.append(
+        hIco,
+        el('h2', 'font-title text-title-md sm:text-title-lg text-light-on-surface', 'Selected Courses'),
+        el('span', 'px-2 py-0.5 rounded-full bg-light-primary/10 text-light-primary text-[11px] font-semibold tabular-nums', `${items.length}`)
+      );
+      header.appendChild(titleGroup);
+
+      const headerRight = el('div', 'flex items-center gap-3');
+      if (items.length) {
+        headerRight.appendChild(el('span', 'font-title text-[14px] font-semibold text-light-on-surface tabular-nums', `Total: ${formatPkr(getSubtotal())}`));
+        const clearLink = el('button', 'text-[12px] text-light-on-surface-variant hover:text-light-error underline', 'Clear All');
+        clearLink.type = 'button';
+        clearLink.addEventListener('click', clear);
+        headerRight.appendChild(clearLink);
+      } else {
+        const browseBtn = el('button', 'px-3 py-1 rounded border border-light-primary text-light-primary bg-white text-[12px] font-label font-semibold hover:bg-light-primary hover:text-white transition-colors', 'Browse Courses Below ↓');
+        browseBtn.type = 'button';
+        browseBtn.addEventListener('click', scrollToOtherCourses);
+        headerRight.appendChild(browseBtn);
+      }
+      header.appendChild(headerRight);
       mountEl.appendChild(header);
 
       if (!items.length) {
-        const empty = el('div', 'py-6 flex flex-col items-center text-center gap-2');
-        const ico = el('span', 'material-symbols-outlined text-[32px] text-light-on-surface-variant opacity-50', 'add_shopping_cart');
-        ico.setAttribute('aria-hidden', 'true');
-        empty.append(
-          ico,
-          el('div', 'text-[13px] font-semibold text-light-on-surface', 'No courses selected yet'),
-          el('p', 'text-[12px] text-light-on-surface-variant', 'Tap "Add to Cart" on any course card to build your admission order.')
-        );
+        const empty = el('div', 'py-3 flex flex-wrap items-center justify-between gap-2 text-[13px] text-light-on-surface-variant');
+        empty.appendChild(el('span', '', 'No courses selected yet. Scroll below the form to pick one or more courses with thumbnails.'));
         mountEl.appendChild(empty);
         return;
       }
 
-      const list = el('div', 'flex flex-col gap-3 py-3 border-b border-light-outline-variant max-h-[340px] overflow-y-auto pr-1');
+      const list = el('div', 'grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3');
       items.forEach((it) => {
-        const row = el('div', 'flex items-start gap-2.5');
-        row.appendChild(createCourseThumb(it.course, 'w-14 h-14 rounded shrink-0'));
+        const card = el('div', 'group flex items-start gap-3 p-2.5 rounded-md bg-white border border-light-outline-variant shadow-xs');
+        card.appendChild(createCourseThumb(it.course, 'w-20 h-16 sm:w-24 sm:h-16 rounded border border-light-outline-variant shrink-0'));
+
         const info = el('div', 'flex-1 min-w-0 flex flex-col gap-1');
-        const top = el('div', 'flex items-start justify-between gap-1.5');
+        const top = el('div', 'flex items-start justify-between gap-2');
         top.appendChild(el('div', 'font-title text-[13px] font-semibold text-light-on-surface leading-snug line-clamp-2', it.title));
         const rm = el('button', 'shrink-0 text-light-on-surface-variant hover:text-light-error', '');
         rm.type = 'button';
@@ -774,9 +795,25 @@
         top.appendChild(rm);
         info.appendChild(top);
 
-        info.appendChild(el('div', 'text-[11px] text-light-on-surface-variant', it.package_name));
+        const pkgs = getActivePackages(it.course);
+        if (pkgs.length > 1) {
+          const pkgSel = el('select', 'w-full max-w-[190px] px-1.5 py-0.5 rounded border border-light-outline-variant bg-white text-[11px] text-light-on-surface');
+          pkgSel.setAttribute('aria-label', `Package for ${it.title}`);
+          pkgs.forEach((p) => {
+            const opt = document.createElement('option');
+            opt.value = String(p.id);
+            const tName = window.TGI_I18N ? window.TGI_I18N.translatePkgField(p, 'tier_name') : p.tier_name;
+            opt.textContent = `${tName} (${formatPkr(p.fee_pkr)})`;
+            if (Number(p.id) === Number(it.package_id)) opt.selected = true;
+            pkgSel.appendChild(opt);
+          });
+          pkgSel.addEventListener('change', () => updateItem(it.course_id, { package_id: Number(pkgSel.value) }));
+          info.appendChild(pkgSel);
+        } else {
+          info.appendChild(el('div', 'text-[11px] text-light-on-surface-variant truncate', it.package_name));
+        }
 
-        const bottom = el('div', 'flex items-center justify-between gap-2');
+        const bottom = el('div', 'flex flex-wrap items-center justify-between gap-2 pt-0.5');
         const schedSel = el('select', 'px-1.5 py-0.5 rounded border border-light-outline-variant bg-white text-[11px] text-light-on-surface-variant');
         schedSel.setAttribute('aria-label', `Schedule for ${it.title}`);
         const curSched = `${it.study_mode}|${it.shift_slot}`;
@@ -791,32 +828,25 @@
           const [m, sl] = schedSel.value.split('|');
           updateItem(it.course_id, { study_mode: m, shift_slot: sl });
         });
-        bottom.append(schedSel, el('span', 'font-label text-[12px] font-semibold text-light-primary tabular-nums whitespace-nowrap', formatPkr(it.fee_pkr)));
+        bottom.append(schedSel, el('span', 'font-label text-[13px] font-semibold text-light-primary tabular-nums whitespace-nowrap', formatPkr(it.fee_pkr)));
         info.appendChild(bottom);
 
-        row.appendChild(info);
-        list.appendChild(row);
+        card.appendChild(info);
+        list.appendChild(card);
       });
       mountEl.appendChild(list);
 
-      const totWrap = el('div', 'pt-3 flex flex-col gap-1.5');
-      const rowSub = el('div', 'flex items-baseline justify-between gap-2');
-      rowSub.appendChild(el('span', 'text-[13px] font-medium text-light-on-surface-variant', 'Total Tuition'));
-      rowSub.appendChild(el('span', 'font-title text-title-lg font-semibold text-light-on-surface tabular-nums', formatPkr(getSubtotal())));
-      totWrap.appendChild(rowSub);
-
-      const footActions = el('div', 'pt-2 flex items-center justify-between gap-2');
-      const clearLink = el('button', 'text-[12px] text-light-on-surface-variant hover:text-light-error underline', 'Clear Cart');
-      clearLink.type = 'button';
-      clearLink.addEventListener('click', clear);
-      const jumpBtn = el('button', 'px-3 py-1.5 rounded bg-light-primary text-white font-label text-[12px] font-semibold hover:bg-light-primary-container', 'Complete Form ↓');
+      const footActions = el('div', 'pt-2.5 mt-2.5 border-t border-light-outline-variant/60 flex flex-wrap items-center justify-between gap-2');
+      const addMoreBtn = el('button', 'text-[12px] font-label font-semibold text-light-secondary hover:underline', '+ Add More Courses Below ↓');
+      addMoreBtn.type = 'button';
+      addMoreBtn.addEventListener('click', scrollToOtherCourses);
+      const jumpBtn = el('button', 'px-3 py-1 rounded bg-light-primary text-white font-label text-[12px] font-semibold hover:bg-light-primary-container', 'Fill Registration Form ↓');
       jumpBtn.type = 'button';
       jumpBtn.addEventListener('click', () => {
         document.getElementById('regForm')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
-      footActions.append(clearLink, jumpBtn);
-      totWrap.appendChild(footActions);
-      mountEl.appendChild(totWrap);
+      footActions.append(addMoreBtn, jumpBtn);
+      mountEl.appendChild(footActions);
     }
 
     const unsub = onChange(render);

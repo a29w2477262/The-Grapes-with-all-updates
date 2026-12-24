@@ -437,23 +437,6 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       <button id="stuSaveProfileBtn" type="button" class="w-full py-2.5 rounded bg-light-primary text-light-on-primary font-label text-label-sm">Save Profile Settings</button>
       <p id="stuProfileMsg" class="hidden text-body-md font-semibold"></p>
 
-      <div class="pt-3 mt-1 border-t border-light-outline-variant flex flex-col gap-2">
-        <div class="flex items-center justify-between gap-2">
-          <span class="font-title text-[14px] font-semibold">Two-Step Verification (2FA)</span>
-          <span id="twoFactorStatusBadge" class="px-2 py-0.5 rounded-full bg-light-surface-container-high font-label text-[11px]">2FA: OFF</span>
-        </div>
-        <label class="flex items-center gap-2 cursor-pointer">
-          <input id="twoFactorToggleChk" type="checkbox" class="rounded border-light-outline-variant text-light-primary">
-          <span class="text-body-md text-light-on-surface">Require 2FA OTP on Login</span>
-        </label>
-        <select id="twoFactorChannelSelect" class="px-3 py-2 rounded bg-light-surface-container-lowest border border-light-outline-variant text-body-md">
-          <option value="EMAIL">Email OTP</option>
-          <option value="PHONE">Phone (SMS) OTP</option>
-          <option value="WHATSAPP">WhatsApp OTP</option>
-        </select>
-        <button id="saveTwoFactorBtn" type="button" class="w-full py-2 rounded bg-light-secondary text-light-on-secondary font-label text-label-sm">Save 2FA Settings</button>
-        <p id="twoFactorMsg" class="hidden text-[12px] font-semibold"></p>
-      </div>
     </section>
 
     <div id="packStudentAcademicsMount" class="flex flex-col gap-gutter-md"></div>

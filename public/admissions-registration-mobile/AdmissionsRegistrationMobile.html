@@ -201,15 +201,18 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         </div>
       </div>
 
+      <!-- Selected Agent Offer Summary (always above signup form with thumbnail when Agent role is active) -->
+      <div id="regAgentSelectedOfferMount" class="hidden"></div>
+
       <!-- Selected Course Order Summary (shown at top for quick checkout clarity) -->
       <div id="regCartSummaryCard" class="p-gutter-sm rounded-md bg-white border border-light-outline-variant">
         <div id="regCartSummaryMount"></div>
       </div>
       <div id="regCourseSelectionErr" class="hidden p-2.5 rounded bg-light-error-container text-light-on-error-container text-[12px] font-medium"></div>
 
-      <!-- Agent Signup & Target Package (shown for Agents) -->
+      <!-- Agent Signup Details (shown for Agents) -->
       <div id="agentOnboardingSection" class="hidden flex-col gap-gutter-sm p-gutter-sm rounded bg-light-surface-container-low border border-light-outline-variant">
-        <div class="font-title text-title-md text-light-on-surface">Agent Signup &amp; Target Package</div>
+        <div class="font-title text-title-md text-light-on-surface">Agent Signup Details</div>
         <label class="flex flex-col gap-gutter-xs">
           <span class="font-label text-label-sm text-light-on-surface">Agency / Outreach Focus</span>
           <input id="regAgentOutreach" type="text" placeholder="e.g., Digital Admissions Partner" class="w-full px-3 py-2 rounded bg-light-surface-container-lowest border border-light-outline-variant text-body-md">
@@ -218,14 +221,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           <span class="font-label text-label-sm text-light-on-surface">Preferred Payout Wallet / Bank</span>
           <input id="regAgentWallet" type="text" placeholder="e.g., Bank IBAN, Payoneer, or Mobile Wallet" class="w-full px-3 py-2 rounded bg-light-surface-container-lowest border border-light-outline-variant text-body-md">
         </label>
-        <label class="flex flex-col gap-gutter-xs">
-          <span class="font-label text-label-sm text-light-on-surface">Monthly Target Package (Credits)</span>
-          <select id="regAgentTargetSelect" class="w-full px-3 py-2 rounded bg-light-surface-container-lowest border border-light-outline-variant text-body-md">
-            <option value="1">Starter: 4 Admissions (500 Cr)</option>
-            <option value="2">Growth: 8 Admissions (900 Cr)</option>
-            <option value="3">Pro: 15 Admissions (1,500 Cr)</option>
-          </select>
-        </label>
+        <input type="hidden" id="regAgentTargetSelect" value="1">
       </div>
 
       <!-- Form Fields -->
@@ -339,11 +335,6 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         </div>
 
         <label class="flex items-start gap-gutter-xs cursor-pointer">
-          <input id="regEnable2faChk" type="checkbox" checked class="mt-1 rounded border-light-outline-variant text-light-primary">
-          <span class="text-body-md text-light-on-surface">Enable Two-Step Verification (2FA) for portal logins</span>
-        </label>
-
-        <label class="flex items-start gap-gutter-xs cursor-pointer">
           <input id="regTermsChk" type="checkbox" required class="mt-1 rounded border-light-outline-variant text-light-primary">
           <span class="text-body-md text-light-on-surface-variant">I confirm my identity documents are authentic and consent to private admin verification.</span>
         </label>
@@ -362,6 +353,11 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       <!-- Suggested Other Courses (below registration form) -->
       <div id="courseSelectionSection" class="pt-gutter-md mt-gutter-xs border-t border-light-outline-variant">
         <div id="signupCourseStorefrontMount" class="p-gutter-sm rounded-md bg-light-surface-container-low border border-light-outline-variant"></div>
+      </div>
+
+      <!-- Selectable Agent Offers with Thumbnails (below registration form for Agent role) -->
+      <div id="agentOffersBelowSection" class="hidden pt-gutter-md mt-gutter-xs border-t border-light-outline-variant">
+        <div id="agentOffersGridMount" class="p-gutter-sm rounded-md bg-light-surface-container-low border border-light-outline-variant"></div>
       </div>
     </section>
 
@@ -383,24 +379,36 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
     const agentOnboardingSection = document.getElementById("agentOnboardingSection");
 
     const regCartSummaryCard = document.getElementById("regCartSummaryCard");
+    const regAgentSelectedOfferMount = document.getElementById("regAgentSelectedOfferMount");
+    const agentOffersBelowSection = document.getElementById("agentOffersBelowSection");
 
-    roleStudentBtn.addEventListener("click", () => {
+    function activateStudentView() {
       roleStudentBtn.className = "p-gutter-sm rounded border-2 border-light-primary bg-light-surface-container-low text-start flex flex-col gap-1";
       roleAgentBtn.className = "p-gutter-sm rounded border border-light-outline-variant bg-light-surface-container-lowest text-start flex flex-col gap-1";
       courseSelectionSection.classList.remove("hidden");
       if (regCartSummaryCard) regCartSummaryCard.classList.remove("hidden");
       agentOnboardingSection.classList.add("hidden");
       agentOnboardingSection.classList.remove("flex");
-    });
+      if (regAgentSelectedOfferMount) regAgentSelectedOfferMount.classList.add("hidden");
+      if (agentOffersBelowSection) agentOffersBelowSection.classList.add("hidden");
+    }
 
-    roleAgentBtn.addEventListener("click", () => {
+    function activateAgentView() {
       roleAgentBtn.className = "p-gutter-sm rounded border-2 border-light-primary bg-light-surface-container-low text-start flex flex-col gap-1";
       roleStudentBtn.className = "p-gutter-sm rounded border border-light-outline-variant bg-light-surface-container-lowest text-start flex flex-col gap-1";
       courseSelectionSection.classList.add("hidden");
       if (regCartSummaryCard) regCartSummaryCard.classList.add("hidden");
       agentOnboardingSection.classList.remove("hidden");
       agentOnboardingSection.classList.add("flex");
-    });
+      if (regAgentSelectedOfferMount) regAgentSelectedOfferMount.classList.remove("hidden");
+      if (agentOffersBelowSection) agentOffersBelowSection.classList.remove("hidden");
+    }
+
+    roleStudentBtn.addEventListener("click", activateStudentView);
+    roleAgentBtn.addEventListener("click", activateAgentView);
+    if (new URLSearchParams(window.location.search).get("role")?.toLowerCase() === "agent") {
+      activateAgentView();
+    }
 
     const docCnicBtn = document.getElementById("docCnicBtn");
     const docBayFormBtn = document.getElementById("docBayFormBtn");
@@ -421,6 +429,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       primaryDocLabel.textContent = "Bay-Form (Single Side) *";
     });
   </script>
+  <script defer src="/assets/js/tgi-agent-offers.js"></script>
 
 
 </body></html>

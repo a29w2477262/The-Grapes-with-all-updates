@@ -110,7 +110,7 @@
     // ── TAB 1: BILINGUAL EN/UR CHATBOT (15 TOPICS, STRICTLY READ-ONLY) ────────
     const botView = el('div', 'flex-1 min-h-0 flex flex-col p-3 gap-2.5');
     const botTop = el('div', 'flex items-center justify-between gap-2 text-[11px]');
-    botTop.appendChild(el('span', 'text-[#52525B] font-medium', 'Read-only Guide (EN / اردو)'));
+    botTop.appendChild(el('span', 'text-[#52525B] font-medium', 'Instant Smart Bot (EN / اردو)'));
     const botLangBtn = el('button', 'px-2.5 py-1 rounded bg-[#B43F71] text-white font-semibold', getLang() === 'ur' ? 'Switch to English' : 'اردو میں جواب دیکھیں');
     botLangBtn.type = 'button';
     let botLang = getLang();
@@ -160,10 +160,63 @@
       botMessages.scrollTop = botMessages.scrollHeight;
     }
 
+    function appendRecoveryForm() {
+      const box = el('form', 'self-start w-[95%] rounded-xl p-3 bg-white border border-[#14213D]/25 text-[#18181B] text-[12px] flex flex-col gap-2');
+      if (botLang === 'ur') box.setAttribute('dir', 'rtl');
+      box.appendChild(el('div', 'font-bold text-[#14213D]', botLang === 'ur' ? 'ایڈمن کو پاس ورڈ ریکوری ٹکٹ بھیجیں' : 'Open Password Recovery Ticket to Admin'));
+
+      const fName = el('input', 'px-2.5 py-1.5 rounded border border-[#D4D0C8] text-[12px]');
+      fName.type = 'text';
+      fName.required = true;
+      fName.placeholder = botLang === 'ur' ? 'آپ کا پورا نام *' : 'Your Full Name *';
+
+      const fId = el('input', 'px-2.5 py-1.5 rounded border border-[#D4D0C8] text-[12px]');
+      fId.type = 'text';
+      fId.required = true;
+      fId.placeholder = botLang === 'ur' ? 'رجسٹرڈ ای میل یا اسٹیٹک آئی ڈی *' : 'Registered Email or Static ID *';
+
+      const fPhone = el('input', 'px-2.5 py-1.5 rounded border border-[#D4D0C8] text-[12px]');
+      fPhone.type = 'text';
+      fPhone.placeholder = botLang === 'ur' ? 'فون / واٹس ایپ نمبر (اختیاری)' : 'Phone / WhatsApp (optional)';
+
+      const fNote = el('textarea', 'px-2.5 py-1.5 rounded border border-[#D4D0C8] text-[12px]');
+      fNote.rows = 2;
+      fNote.placeholder = botLang === 'ur' ? 'اضافی تفصیل (اختیاری)' : 'Optional note for Admin...';
+
+      const fBtn = el('button', 'py-1.5 rounded bg-[#B43F71] text-white font-semibold text-[12px]', botLang === 'ur' ? 'ریکوری ٹکٹ جمع کروائیں' : 'Submit Recovery Ticket');
+      fBtn.type = 'submit';
+      const fStatus = el('div', 'hidden text-[11px] font-semibold');
+
+      box.append(fName, fId, fPhone, fNote, fBtn, fStatus);
+      box.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        fBtn.disabled = true;
+        try {
+          const out = await window.TGIApi.openPasswordRecoveryTicket({
+            full_name: fName.value.trim(),
+            email_or_id: fId.value.trim(),
+            phone: fPhone.value.trim(),
+            note: fNote.value.trim()
+          });
+          fStatus.textContent = out.message;
+          fStatus.className = 'text-[11px] font-semibold text-green-700';
+          box.reset();
+        } catch (err) {
+          fStatus.textContent = err.message || 'Unable to submit recovery ticket.';
+          fStatus.className = 'text-[11px] font-semibold text-red-700';
+        } finally {
+          fBtn.disabled = false;
+        }
+      });
+
+      botMessages.appendChild(box);
+      botMessages.scrollTop = botMessages.scrollHeight;
+    }
+
     appendBotBubble(
       botLang === 'ur'
-        ? 'السلام علیکم! دی گریپس انسٹی ٹیوٹ گائیڈ بوٹ میں خوش آمدید۔ نیچے سے موضوع منتخب کریں یا سوال لکھیں۔'
-        : 'Assalam-o-Alaikum! Ask any question about admissions, 2-week advance fees, credit services, withdrawals, or referrals below.',
+        ? 'السلام علیکم! میں کورسز اور فیس، ایجنٹ کمیشن کے اصول، سائن اپ طریقہ کار اور پاس ورڈ ریکوری ٹکٹ میں آپ کی مدد کر سکتا ہوں۔ سیکیورٹی کی وجہ سے مجھے ایڈمن یا کسی طالب علم کی نجی معلومات تک رسائی حاصل نہیں ہے۔'
+        : 'Assalam-o-Alaikum! I can help you with Courses & Pricing, Agent Commission rates, How to Sign Up, and opening a Password Recovery Ticket to Admin. For privacy, I have no access to Admin or Student account details.',
       false
     );
 
@@ -172,7 +225,10 @@
       try {
         const res = await window.TGIApi.askChatbot({ message, topic_key: topicKey, language: botLang });
         const d = res?.data || {};
-        appendBotBubble(d.reply || 'Please contact support for details.', false, d.action, d.escalations);
+        appendBotBubble(d.reply || 'Please ask about courses, agent commission, signup, or password recovery.', false, d.action, d.escalations);
+        if (d.open_recovery_form) {
+          appendRecoveryForm();
+        }
       } catch (err) {
         appendBotBubble(err.message || 'Unable to query chatbot.', false);
       }
@@ -180,8 +236,27 @@
 
     function renderBotTopics() {
       clear(botTopicsWrap);
+      const liveShortcuts = [
+        { q: botLang === 'ur' ? 'تمام کورسز کی فہرست' : 'all courses', label: botLang === 'ur' ? 'تمام کورسز' : 'All Courses' },
+        { q: botLang === 'ur' ? 'ایجنٹ کمیشن' : 'agent commission', label: botLang === 'ur' ? 'ایجنٹ کمیشن' : 'Agent Commission' },
+        { q: botLang === 'ur' ? 'سائن اپ طریقہ کار' : 'how to signup', label: botLang === 'ur' ? 'سائن اپ' : 'How to Sign Up' },
+        { topicKey: 'password_recovery', label: botLang === 'ur' ? 'پاس ورڈ ریکوری' : 'Recover Password' }
+      ];
+      for (const sc of liveShortcuts) {
+        const chip = el('button', 'px-2 py-1 rounded bg-[#14213D]/10 hover:bg-[#14213D]/20 border border-[#14213D]/20 text-[11px] text-[#14213D] font-semibold text-left', sc.label);
+        chip.type = 'button';
+        chip.addEventListener('click', () => {
+          if (sc.topicKey) {
+            appendBotBubble(sc.label, true);
+            askBot({ topicKey: sc.topicKey });
+          } else {
+            askBot({ message: sc.q });
+          }
+        });
+        botTopicsWrap.appendChild(chip);
+      }
       const topics = widgetCfg?.chatbot?.topics || [];
-      for (const tp of topics.slice(0, 15)) {
+      for (const tp of topics.slice(0, 8)) {
         const chip = el('button', 'px-2 py-1 rounded bg-[#FAF9F6] hover:bg-[#ECE8DF] border border-[#D4D0C8] text-[11px] text-[#14213D] text-left', botLang === 'ur' ? (tp.question_ur || tp.topic_key) : (tp.topic_key.replace(/_/g, ' ')));
         chip.type = 'button';
         chip.title = botLang === 'ur' ? tp.question_ur : tp.question_en;
@@ -197,7 +272,7 @@
     const botForm = el('form', 'flex gap-1.5 pt-1 border-t border-[#E4E2DC]');
     const botInput = el('input', 'flex-1 px-2.5 py-1.5 rounded border border-[#D4D0C8] text-[12px]');
     botInput.type = 'text';
-    botInput.placeholder = 'Ask about fees, wallet, services, courses...';
+    botInput.placeholder = 'Ask about courses, commission, signup...';
     const botSend = el('button', 'px-3 py-1.5 rounded bg-[#14213D] text-white text-[12px] font-semibold', 'Ask');
     botSend.type = 'submit';
     botForm.append(botInput, botSend);
@@ -412,8 +487,8 @@
       const tBtn = el('button', 'py-2 rounded bg-[#14213D] text-white text-[12px] font-semibold', 'Submit Support Ticket');
       tBtn.type = 'submit';
       const tMsg = el('div', 'hidden text-[12px] font-semibold');
-      tForm.append(tSub, tCat, tBody, tBtn, tMsg);
-      tForm.addEventListener('submit', async (e) => {
+      tktForm.append(tSub, tCat, tBody, tBtn, tMsg);
+      tktForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         tBtn.disabled = true;
         try {
@@ -425,7 +500,7 @@
           });
           tMsg.textContent = out.message;
           tMsg.className = 'text-[12px] font-semibold text-green-700';
-          tForm.reset();
+          tktForm.reset();
         } catch (err) {
           tMsg.textContent = err.message;
           tMsg.className = 'text-[12px] font-semibold text-red-700';

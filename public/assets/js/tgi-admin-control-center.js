@@ -70,6 +70,7 @@
 
   const NEW_ADMIN_TABS = [
     { key: 'dashboard', label: 'Dashboard Overview', icon: 'dashboard', group: 'core', rbac: 'dashboard' },
+    { key: 'master_crud', label: 'All Records & Registrations (CRUD)', icon: 'edit_note', group: 'core', rbac: 'dashboard' },
     { key: 'hero_cms', label: 'Hero Slider & Banners', icon: 'view_carousel', group: 'core', rbac: 'hero' },
     { key: 'media_acl_hub', label: 'Media, Lectures & ACL', icon: 'perm_media', group: 'media_acl', rbac: 'media' },
     { key: 'recruitment_hub', label: 'Jobs, Employers & Interviews', icon: 'work', group: 'recruitment', rbac: 'jobs' },
@@ -90,7 +91,7 @@
   ];
 
   const TAB_RBAC_MAP = {
-    dashboard: 'dashboard', hero_cms: 'hero', customize: 'updates', sitekit: 'updates', seoads: 'updates',
+    dashboard: 'dashboard', master_crud: 'dashboard', hero_cms: 'hero', customize: 'updates', sitekit: 'updates', seoads: 'updates',
     verifications: 'students', students: 'students', student_rules: 'students', tickets: 'support', inquiries: 'support', live_chat: 'chat',
     faculty: 'teachers', teacher_health: 'teachers', teacher_appeals: 'teachers',
     agents: 'agents', agent_rules: 'agents',
@@ -169,7 +170,7 @@
     }
 
     const groups = [
-      { id: 'core', title: 'Overview & Hero CMS', defaultOpen: true, keys: ['dashboard', 'hero_cms', 'customize', 'sitekit', 'seoads'] },
+      { id: 'core', title: 'Overview & Hero CMS', defaultOpen: true, keys: ['dashboard', 'master_crud', 'hero_cms', 'customize', 'sitekit', 'seoads'] },
       { id: 'students_ops', title: 'Students & Support', defaultOpen: true, keys: ['verifications', 'students', 'student_rules', 'tickets', 'live_chat', 'inquiries'] },
       { id: 'teachers_ops', title: 'Teachers & Faculty', defaultOpen: false, keys: ['faculty', 'teacher_health', 'teacher_appeals'] },
       { id: 'agents_ops', title: 'Agents & Partners', defaultOpen: false, keys: ['agents', 'agent_rules'] },

@@ -829,5 +829,431 @@ describe('Static Asset Versioning, Security Headers, Health & TGIApi Contracts',
     const expectedTotal = Number(p1.fee_pkr) + Number(p2.fee_pkr);
     assert.equal(regJson.data.credit_summary.service_fee_pkr, expectedTotal, 'Server must compute real total ignoring spoofed client fee_pkr');
   });
+
+  test('Admin Master CRUD API enforces RBAC, hides sensitive fields, supports full lifecycle, and injects Admin modules', async () => {
+    const adminToken = signSessionToken({ uid: 1, role: 'ADMIN' });
+    const stuToken = signSessionToken({ uid: 4, role: 'STUDENT' });
+
+    // Unauthenticated & non-admin blocked
+    assert.equal((await fetch(`${baseUrl}/api/v1/admin/crud/schema`)).status, 401);
+    assert.equal((await fetch(`${baseUrl}/api/v1/admin/crud/schema`, {
+      headers: { Authorization: `Bearer ${stuToken}` }
+    })).status, 403);
+
+    // Schema lists allowed collections and excludes immutable/security tables
+    const schemaRes = await fetch(`${baseUrl}/api/v1/admin/crud/schema`, {
+      headers: { Authorization: `Bearer ${adminToken}` }
+    });
+    assert.equal(schemaRes.status, 200);
+    const cols = (await schemaRes.json()).data.collections;
+    const keys = cols.map((c) => c.key);
+    assert.ok(keys.includes('users') && keys.includes('courses') && keys.includes('enrollments'));
+    assert.ok(!keys.includes('audit_logs') && !keys.includes('api_keys') && !keys.includes('password_resets'));
+
+    // Users CRUD lifecycle (create -> read -> update -> block self-delete -> delete)
+    const uniq = Date.now();
+    const createUserRes = await fetch(`${baseUrl}/api/v1/admin/crud/users`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+      body: JSON.stringify({
+        full_name: 'CRUD Test User',
+        email: `crud.${uniq}@example.com`,
+        role: 'STUDENT',
+        status: 'ACTIVE',
+        new_password: 'Password123!'
+      })
+    });
+    assert.equal(createUserRes.status, 201);
+    const createdUser = (await createUserRes.json()).data.record;
+    assert.equal(createdUser.password_hash, undefined, 'password_hash must never be returned');
+
+    const getRes = await fetch(`${baseUrl}/api/v1/admin/crud/users/${createdUser.id}`, {
+      headers: { Authorization: `Bearer ${adminToken}` }
+    });
+    assert.equal(getRes.status, 200);
+    assert.equal((await getRes.json()).data.record.password_hash, undefined);
+
+    const patchRes = await fetch(`${baseUrl}/api/v1/admin/crud/users/${createdUser.id}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+      body: JSON.stringify({ full_name: 'CRUD Updated User', status: 'SUSPENDED' })
+    });
+    assert.equal(patchRes.status, 200);
+    assert.equal((await patchRes.json()).data.record.full_name, 'CRUD Updated User');
+
+    // Self-delete must be blocked
+    const selfDel = await fetch(`${baseUrl}/api/v1/admin/crud/users/1`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Requested-With': 'TGI-Portal' }
+    });
+    assert.equal(selfDel.status, 400);
+
+    // Clean delete newly created user
+    const delUser = await fetch(`${baseUrl}/api/v1/admin/users/${createdUser.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Requested-With': 'TGI-Portal' }
+    });
+    assert.equal(delUser.status, 200);
+    assert.ok(!db.users.some((u) => Number(u.id) === Number(createdUser.id)));
+
+    // Non-user record lifecycle (contact_inquiries)
+    const mkInq = await fetch(`${baseUrl}/api/v1/admin/crud/contact_inquiries`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+      body: JSON.stringify({ full_name: 'Test Lead', email: 'lead@example.com', subject: 'Hello', status: 'NEW' })
+    });
+    assert.equal(mkInq.status, 201);
+    const inqId = (await mkInq.json()).data.record.id;
+    const updInq = await fetch(`${baseUrl}/api/v1/admin/crud/contact_inquiries/${inqId}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+      body: JSON.stringify({ status: 'REPLIED' })
+    });
+    assert.equal(updInq.status, 200);
+    const delInq = await fetch(`${baseUrl}/api/v1/admin/crud/contact_inquiries/${inqId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Requested-With': 'TGI-Portal' }
+    });
+    assert.equal(delInq.status, 200);
+
+    // Admin dashboards auto-inject CRUD, Courses IO, and Menu Badges scripts
+    for (const admPage of ['/admin-dashboard/AdminDashboard.html', '/admin-dashboard-mobile/AdminDashboardMobile.html']) {
+      const r = await fetch(`${baseUrl}${admPage}`);
+      assert.equal(r.status, 200);
+      const html = await r.text();
+      assert.ok(html.includes('tgi-admin-crud-manager.js'), `${admPage} must include tgi-admin-crud-manager.js`);
+      assert.ok(html.includes('tgi-admin-courses-io.js'), `${admPage} must include tgi-admin-courses-io.js`);
+      assert.ok(html.includes('tgi-admin-menu-badges.js'), `${admPage} must include tgi-admin-menu-badges.js`);
+    }
+  });
+
+  test('Courses Export, Upload Template, and Bulk Upload with Pricing work end-to-end', async () => {
+    const adminToken = signSessionToken({ uid: 1, role: 'ADMIN' });
+    const stuToken = signSessionToken({ uid: 4, role: 'STUDENT' });
+
+    // Security check
+    assert.equal((await fetch(`${baseUrl}/api/v1/admin/courses/export`)).status, 401);
+    assert.equal((await fetch(`${baseUrl}/api/v1/admin/courses/export`, {
+      headers: { Authorization: `Bearer ${stuToken}` }
+    })).status, 403);
+
+    // Export CSV & JSON
+    const expCsv = await fetch(`${baseUrl}/api/v1/admin/courses/export?format=csv`, {
+      headers: { Authorization: `Bearer ${adminToken}` }
+    });
+    assert.equal(expCsv.status, 200);
+    const csvText = await expCsv.text();
+    assert.ok(csvText.includes('tier_name') && csvText.includes('fee_pkr'));
+
+    const expJson = await fetch(`${baseUrl}/api/v1/admin/courses/export?format=json`, {
+      headers: { Authorization: `Bearer ${adminToken}` }
+    });
+    assert.equal(expJson.status, 200);
+    assert.ok(Array.isArray((await expJson.json()).courses));
+
+    // Template CSV
+    const tplRes = await fetch(`${baseUrl}/api/v1/admin/courses/template?format=csv`, {
+      headers: { Authorization: `Bearer ${adminToken}` }
+    });
+    assert.equal(tplRes.status, 200);
+    const tplText = await tplRes.text();
+    assert.ok(tplText.includes('AI AUTOMATION MASTERY'));
+
+    // Dry-run preview then real import of a unique test course with 2 pricing tiers
+    const slug = `bulk-test-${Date.now()}`;
+    const sampleCsv = [
+      'slug,title,category,description,tier_name,fee_pkr,duration_summary,is_featured',
+      `${slug},BULK TEST COURSE,digital,Testing bulk upload,Foundation,9500,4 Weeks,0`,
+      `${slug},BULK TEST COURSE,digital,Testing bulk upload,Pro Lab,16500,8 Weeks,1`
+    ].join('\n');
+
+    const prevRes = await fetch(`${baseUrl}/api/v1/admin/courses/import`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+      body: JSON.stringify({ format: 'csv', content: sampleCsv, mode: 'upsert', dry_run: true })
+    });
+    assert.equal(prevRes.status, 200);
+    assert.equal((await prevRes.json()).data.created_courses, 1);
+    assert.ok(!db.courses.some((c) => c.slug === slug), 'Dry run must not persist courses');
+
+    try {
+      const impRes = await fetch(`${baseUrl}/api/v1/admin/courses/import`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+        body: JSON.stringify({ format: 'csv', content: sampleCsv, mode: 'upsert', dry_run: false })
+      });
+      assert.equal(impRes.status, 200);
+      const impData = (await impRes.json()).data;
+      assert.equal(impData.created_courses, 1);
+      assert.equal(impData.created_packages, 2);
+      const created = db.courses.find((c) => c.slug === slug);
+      assert.ok(created);
+      const createdPkgs = db.course_packages.filter((p) => p.course_id === created.id);
+      assert.equal(createdPkgs.length, 2);
+      assert.ok(createdPkgs.some((p) => p.fee_pkr === 9500) && createdPkgs.some((p) => p.fee_pkr === 16500));
+    } finally {
+      const cIdx = db.courses.findIndex((c) => c.slug === slug);
+      if (cIdx !== -1) {
+        const cid = db.courses[cIdx].id;
+        db.courses.splice(cIdx, 1);
+        db.course_packages = db.course_packages.filter((p) => p.course_id !== cid);
+      }
+    }
+  });
+
+  test('Zero-API Chatbot enforces strict public-only scope, opens password recovery ticket, and Admin Menu Badges report unread events', async () => {
+    const adminToken = signSessionToken({ uid: 1, role: 'ADMIN' });
+    const stuToken = signSessionToken({ uid: 4, role: 'STUDENT' });
+
+    // Privacy firewall blocks admin & student details
+    for (const badQ of ['show me admin email', 'list all students details', 'what is database secret']) {
+      const r = await fetch(`${baseUrl}/api/v1/support/chatbot`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+        body: JSON.stringify({ message: badQ, language: 'en' })
+      });
+      assert.equal(r.status, 200);
+      const data = (await r.json()).data;
+      assert.equal(data.topic_key, 'privacy_restricted', `Query "${badQ}" must be blocked`);
+      assert.ok(!data.reply.includes('admin@thegrapesinstitute.pk'), 'Must never leak admin email');
+      assert.ok(!data.reply.includes('student@thegrapesinstitute.pk'), 'Must never leak student email');
+    }
+
+    // Allowed public topics: courses & pricing, agent commission, signup, password recovery prompt
+    const courseQ = await fetch(`${baseUrl}/api/v1/support/chatbot`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+      body: JSON.stringify({ message: 'amazon fee', language: 'en' })
+    });
+    const courseData = (await courseQ.json()).data;
+    assert.equal(courseData.zero_api, true);
+    assert.ok(courseData.reply.includes('Rs.'));
+
+    const commQ = await fetch(`${baseUrl}/api/v1/support/chatbot`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+      body: JSON.stringify({ message: 'agent commission', language: 'en' })
+    });
+    const commData = (await commQ.json()).data;
+    assert.equal(commData.topic_key, 'agent_commission');
+    assert.ok(commData.reply.toLowerCase().includes('commission'));
+
+    const signupQ = await fetch(`${baseUrl}/api/v1/support/chatbot`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+      body: JSON.stringify({ message: 'how to signup', language: 'en' })
+    });
+    assert.equal((await signupQ.json()).data.topic_key, 'registration');
+
+    const pwQ = await fetch(`${baseUrl}/api/v1/support/chatbot`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+      body: JSON.stringify({ message: 'forgot my password', language: 'en' })
+    });
+    assert.equal((await pwQ.json()).data.open_recovery_form, true);
+
+    // Public password recovery ticket creates real ticket for Admin without account enumeration
+    const recRes = await fetch(`${baseUrl}/api/v1/support/password-recovery-ticket`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+      body: JSON.stringify({
+        full_name: 'Recovery Test User',
+        email_or_id: 'unknown.person@example.com',
+        phone: '03000000000',
+        note: 'Need help resetting password'
+      })
+    });
+    assert.equal(recRes.status, 201);
+    const tktCode = (await recRes.json()).data.ticket_code;
+    assert.ok(tktCode && tktCode.startsWith('PWR-'));
+
+    try {
+      // Admin menu badges RBAC & live count
+      assert.equal((await fetch(`${baseUrl}/api/v1/admin/menu-badges`)).status, 401);
+      assert.equal((await fetch(`${baseUrl}/api/v1/admin/menu-badges`, {
+        headers: { Authorization: `Bearer ${stuToken}` }
+      })).status, 403);
+      const badgeRes = await fetch(`${baseUrl}/api/v1/admin/menu-badges`, {
+        headers: { Authorization: `Bearer ${adminToken}` }
+      });
+      assert.equal(badgeRes.status, 200);
+      const bData = (await badgeRes.json()).data;
+      assert.ok(bData.counts.tickets >= 1, 'Expected open password recovery ticket counted in tickets badge');
+      assert.equal(typeof bData.counts.verifications, 'number');
+      assert.equal(typeof bData.counts.payments, 'number');
+      assert.equal(typeof bData.counts.dashboard, 'number');
+    } finally {
+      db.support_tickets = db.support_tickets.filter((t) => t.ticket_code !== tktCode);
+      db.notifications = db.notifications.filter((n) => !String(n.title || '').includes(tktCode));
+    }
+  });
+
+  test('Master CRUD covers 80+ collections, global search, and Super Admin settings editor without exposing secrets', async () => {
+    const adminToken = signSessionToken({ uid: 1, role: 'ADMIN' });
+    const stuToken = signSessionToken({ uid: 4, role: 'STUDENT' });
+
+    const schemaRes = await fetch(`${baseUrl}/api/v1/admin/crud/schema`, {
+      headers: { Authorization: `Bearer ${adminToken}` }
+    });
+    assert.equal(schemaRes.status, 200);
+    const cols = (await schemaRes.json()).data.collections;
+    const keys = cols.map((c) => c.key);
+    assert.ok(keys.length >= 80, `Expected >= 80 editable collections, got ${keys.length}`);
+    for (const requiredKey of ['teacher_appeals', 'wallet_ledger', 'chat_messages', 'admin_roles', 'service_subscriptions', 'backup_history']) {
+      assert.ok(keys.includes(requiredKey), `Expected ${requiredKey} in Master CRUD schema`);
+    }
+    for (const excludedKey of ['audit_logs', 'api_keys', 'password_resets', 'otp_challenges', 'refresh_tokens', 'schema_migrations']) {
+      assert.ok(!keys.includes(excludedKey), `Security/immutable table ${excludedKey} must remain excluded`);
+    }
+
+    // Global search across collections
+    assert.equal((await fetch(`${baseUrl}/api/v1/admin/crud/global-search?q=amazon`)).status, 401);
+    const gsRes = await fetch(`${baseUrl}/api/v1/admin/crud/global-search?q=amazon`, {
+      headers: { Authorization: `Bearer ${adminToken}` }
+    });
+    assert.equal(gsRes.status, 200);
+    const gsData = await gsRes.json();
+    assert.ok(Array.isArray(gsData.data.matches) && gsData.data.matches.length >= 1, 'Global search should find Amazon records');
+
+    // Settings editor RBAC + secret stripping + save/restore
+    assert.equal((await fetch(`${baseUrl}/api/v1/admin/crud-settings`)).status, 401);
+    assert.equal((await fetch(`${baseUrl}/api/v1/admin/crud-settings`, {
+      headers: { Authorization: `Bearer ${stuToken}` }
+    })).status, 403);
+
+    const setRes = await fetch(`${baseUrl}/api/v1/admin/crud-settings`, {
+      headers: { Authorization: `Bearer ${adminToken}` }
+    });
+    assert.equal(setRes.status, 200);
+    const sections = (await setRes.json()).data.sections;
+    const secKeys = sections.map((s) => s.key);
+    assert.ok(secKeys.includes('system_settings') && secKeys.includes('site_config'));
+    assert.ok(!secKeys.includes('otp_settings') && !secKeys.includes('email_settings'));
+    for (const sec of sections) {
+      for (const k of Object.keys(sec.entries || {})) {
+        assert.doesNotMatch(k, /(pass|secret|token|api_key|private|encrypt|salt|hash|smtp_pass)/i, `Secret key leaked in ${sec.key}: ${k}`);
+      }
+    }
+
+    const sysSec = sections.find((s) => s.key === 'system_settings');
+    const testKey = '_tgi_crud_setting_test';
+    const hadPrev = db.system_settings.has(testKey);
+    const prevVal = db.system_settings.get(testKey);
+    assert.ok(sysSec);
+    try {
+      const patchSet = await fetch(`${baseUrl}/api/v1/admin/crud-settings/system_settings`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+        body: JSON.stringify({ entries: { [testKey]: 'verified_ok', api_secret_ignored: 'should_not_save' } })
+      });
+      assert.equal(patchSet.status, 200);
+      assert.equal(db.system_settings.get(testKey), 'verified_ok');
+      assert.equal(db.system_settings.has('api_secret_ignored'), false);
+    } finally {
+      if (hadPrev) db.system_settings.set(testKey, prevVal);
+      else db.system_settings.delete(testKey);
+    }
+  });
+
+  test('OTP settings are disabled across API and UI, and selected courses with thumbnails appear above signup form', async () => {
+    const adminToken = signSessionToken({ uid: 1, role: 'ADMIN' });
+    const stuToken = signSessionToken({ uid: 4, role: 'STUDENT' });
+
+    // Disabled OTP endpoints return 410 Gone
+    assert.equal((await fetch(`${baseUrl}/api/v1/admin/otp-settings`, {
+      headers: { Authorization: `Bearer ${adminToken}` }
+    })).status, 410);
+    assert.equal((await fetch(`${baseUrl}/api/v1/auth/signup-otp/send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+      body: JSON.stringify({ channel: 'EMAIL', email: 'test@example.com' })
+    })).status, 410);
+    assert.equal((await fetch(`${baseUrl}/api/v1/auth/verify-2fa`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+      body: JSON.stringify({ challenge_id: 'none', code: '123456' })
+    })).status, 410);
+    assert.equal((await fetch(`${baseUrl}/api/v1/auth/two-factor`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${stuToken}`, 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+      body: JSON.stringify({ enabled: true, channel: 'EMAIL' })
+    })).status, 410);
+
+    // Public site config reports OTP disabled
+    const cfgRes = await fetch(`${baseUrl}/api/v1/public/site-config`);
+    assert.equal(cfgRes.status, 200);
+    const otpPolicy = (await cfgRes.json()).data.otp_policy;
+    assert.equal(otpPolicy.student_registration, false);
+    assert.equal(otpPolicy.agent_registration, false);
+    assert.equal(otpPolicy.login, false);
+
+    // Dashboards, login, and signup pages contain zero OTP settings UI controls
+    for (const pg of [
+      '/student-dashboard/StudentDashboard.html',
+      '/student-dashboard-mobile/StudentDashboardMobile.html',
+      '/agent-dashboard/AgentDashboard.html',
+      '/agent-dashboard-mobile/AgentDashboardMobile.html',
+      '/admin-dashboard/AdminDashboard.html',
+      '/login/Login.html',
+      '/login-mobile/LoginMobile.html',
+      '/admissions-registration/AdmissionsRegistration.html',
+      '/admissions-registration-mobile/AdmissionsRegistrationMobile.html'
+    ]) {
+      const html = await (await fetch(`${baseUrl}${pg}`)).text();
+      assert.doesNotMatch(html, /id=["'](regEnable2faChk|twoFactorStepBox|twoFactorToggleChk)["']/, `Found removed OTP/2FA control in ${pg}`);
+    }
+
+    // Both Desktop and Mobile signup pages place selected courses ABOVE <form> and other courses BELOW </form>
+    for (const pg of [
+      '/admissions-registration/AdmissionsRegistration.html',
+      '/admissions-registration-mobile/AdmissionsRegistrationMobile.html'
+    ]) {
+      const html = await (await fetch(`${baseUrl}${pg}`)).text();
+      const cartIdx = html.indexOf('id="regCartSummaryMount"');
+      const formStartIdx = html.indexOf('<form id="regForm"');
+      const formEndIdx = html.indexOf('</form>', formStartIdx);
+      const otherCoursesIdx = html.indexOf('id="signupCourseStorefrontMount"');
+      assert.ok(cartIdx > 0 && formStartIdx > 0 && formEndIdx > formStartIdx && otherCoursesIdx > 0);
+      assert.ok(cartIdx < formStartIdx, `Selected courses cart MUST be ABOVE signup form on ${pg}`);
+      assert.ok(otherCoursesIdx > formEndIdx, `Other courses catalog MUST be BELOW signup form on ${pg}`);
+    }
+
+    // Selected courses cart script renders thumbnails inside mountCheckoutCartSummary
+    const cartJs = await (await fetch(`${baseUrl}/assets/js/tgi-course-cart.js`)).text();
+    const summaryStart = cartJs.indexOf('function mountCheckoutCartSummary');
+    assert.ok(summaryStart > 0);
+    const summaryBody = cartJs.slice(summaryStart, summaryStart + 4500);
+    assert.ok(summaryBody.includes('createCourseThumb('), 'mountCheckoutCartSummary must render course thumbnails');
+  });
+
+  test('Agent signup replaces dropdown listbox with selectable offer cards with thumbnails above and below form', async () => {
+    const cfgRes = await fetch(`${baseUrl}/api/v1/public/site-config`);
+    assert.equal(cfgRes.status, 200);
+    const tps = (await cfgRes.json()).data.target_packages || [];
+    assert.ok(tps.length >= 3, 'Expected at least 3 active Agent offers');
+    for (const tp of tps) {
+      assert.ok(tp.thumbnail_url, `Agent offer ${tp.name} must expose thumbnail_url`);
+      if (String(tp.thumbnail_url).startsWith('/assets/images/agent-offer-')) {
+        const imgRes = await fetch(`${baseUrl}${tp.thumbnail_url}`);
+        assert.equal(imgRes.status, 200, `Offer thumbnail must load: ${tp.thumbnail_url}`);
+      }
+    }
+
+    for (const pg of [
+      '/admissions-registration/AdmissionsRegistration.html',
+      '/admissions-registration-mobile/AdmissionsRegistrationMobile.html'
+    ]) {
+      const html = await (await fetch(`${baseUrl}${pg}`)).text();
+      assert.doesNotMatch(html, /<select[^>]*id=["']regAgentTargetSelect["']/i, `Old Agent dropdown listbox must be replaced on ${pg}`);
+      assert.ok(html.includes('tgi-agent-offers.js'), `Expected tgi-agent-offers.js loaded on ${pg}`);
+      const selOfferIdx = html.indexOf('id="regAgentSelectedOfferMount"');
+      const formStartIdx = html.indexOf('<form id="regForm"');
+      const formEndIdx = html.indexOf('</form>', formStartIdx);
+      const gridIdx = html.indexOf('id="agentOffersGridMount"');
+      assert.ok(selOfferIdx > 0 && formStartIdx > 0 && formEndIdx > formStartIdx && gridIdx > 0);
+      assert.ok(selOfferIdx < formStartIdx, `Selected Agent offer MUST appear ABOVE signup form on ${pg}`);
+      assert.ok(gridIdx > formEndIdx, `Selectable Agent offers grid MUST appear BELOW signup form on ${pg}`);
+    }
+  });
 });
 

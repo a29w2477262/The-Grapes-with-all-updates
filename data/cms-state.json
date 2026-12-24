@@ -79,6 +79,16 @@
         }
       ]
     },
+    "mobile_app_qr": {
+      "enabled": true,
+      "title": "Download Mobile App",
+      "subtitle": "Scan QR code with your phone camera or tap below to download the Android app.",
+      "button_label": "Download App",
+      "apk_url": "https://drive.google.com/file/d/1VdsKPFg-wdrKIsqBuDTnVPQxRfcoPFXI/view?usp=sharing",
+      "qr_image_url": "/assets/images/mobile-app-qr.png",
+      "apk_file_name": "",
+      "updated_at": null
+    },
     "ad_placements": {
       "header": {
         "enabled": false,
@@ -291,13 +301,13 @@
       "country": "Pakistan",
       "dp_url": "",
       "short_bio": "Principal Administrator & Lead E-Commerce Mentor at The Grapes Institute.",
-      "password_hash": null,
+      "password_hash": "scrypt$95e4a172462ee010c275309226132e0d$fd05052bfc74d8f4d214bbd292485a7252d2c5645a29296b599308b8d7a13357a372edede1813b4ddd261bd06f96ddf567119e0a335db35172e96700efb7ca8e",
       "status": "ACTIVE",
       "credit_balance": 0,
       "referred_by_user_id": null,
       "referred_by_code_id": null,
       "created_at": "2026-12-14T19:19:30.157Z",
-      "updated_at": "2026-12-14T19:19:30.157Z"
+      "updated_at": "2026-12-24T17:40:20.048Z"
     },
     {
       "whatsapp": "03048094651",
@@ -2948,6 +2958,16 @@
   ],
   "audit_logs": [
     {
+      "id": 2,
+      "actor_id": 1,
+      "action": "FIRST_RUN_ACCOUNT_CLAIM",
+      "target_table": "users",
+      "target_id": "1",
+      "details_json": "{\"role\":\"ADMIN\",\"static_id\":\"TGI-ADM-0001\"}",
+      "ip_address": "169.254.169.126",
+      "created_at": "2026-12-24T17:40:20.049Z"
+    },
+    {
       "id": 1,
       "actor_id": 1,
       "action": "SYSTEM_BOOT",
@@ -3088,7 +3108,7 @@
       "low_balance_alert": false,
       "frozen_on_pause": false,
       "status": "PAID_IN_FULL",
-      "updated_at": "2026-12-24T17:02:12.480Z"
+      "updated_at": "2026-12-24T17:47:39.055Z"
     },
     {
       "prepaid_weeks": 2,
@@ -3500,6 +3520,42 @@
   ],
   "outstanding_obligations": [],
   "billing_job_runs": [
+    {
+      "id": 17,
+      "run_code": "BRUN-1018",
+      "trigger_source": "SCHEDULER",
+      "status": "COMPLETED",
+      "summary_json": {
+        "trigger_source": "SCHEDULER",
+        "as_of_date": "2026-12-24",
+        "course_deductions": 0,
+        "course_holds": 0,
+        "service_renewals": 0,
+        "service_holds": 0,
+        "low_balance_alerts": 0,
+        "errors": []
+      },
+      "started_at": "2026-12-24T17:47:39.054Z",
+      "completed_at": "2026-12-24T17:47:39.055Z"
+    },
+    {
+      "id": 16,
+      "run_code": "BRUN-1017",
+      "trigger_source": "SCHEDULER",
+      "status": "COMPLETED",
+      "summary_json": {
+        "trigger_source": "SCHEDULER",
+        "as_of_date": "2026-12-24",
+        "course_deductions": 0,
+        "course_holds": 0,
+        "service_renewals": 0,
+        "service_holds": 0,
+        "low_balance_alerts": 0,
+        "errors": []
+      },
+      "started_at": "2026-12-24T17:38:48.504Z",
+      "completed_at": "2026-12-24T17:38:48.505Z"
+    },
     {
       "id": 15,
       "run_code": "BRUN-1016",
@@ -4659,7 +4715,7 @@
     "ticket": 2,
     "ticketMsg": 2,
     "notification": 4,
-    "audit": 2,
+    "audit": 3,
     "auditAnnotation": 1,
     "reset": 1,
     "newsletter": 1,
@@ -4695,7 +4751,7 @@
     "serviceTx": 1,
     "ledger": 3,
     "obligation": 1,
-    "billingRun": 16,
+    "billingRun": 18,
     "chatConv": 1,
     "chatMsg": 1,
     "chatbotFaq": 16,

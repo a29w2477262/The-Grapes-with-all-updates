@@ -625,10 +625,45 @@ function buildWhatsAppPayload() {
   };
 }
 
+const ALLOWED_PUBLIC_BOT_TOPICS = new Set([
+  'registration',
+  'courses',
+  'fees',
+  'weekly_payments',
+  'agent_targets',
+  'agent_commission',
+  'referrals',
+  'certificates',
+  'login'
+]);
+
+const BLOCKED_PRIVATE_QUERY_RE = /\b(admins?|superadmins?|administrators?|owners?|principals?|staff|faculty|teachers?|employees?|password of|students?\s+(details?|lists?|records?|emails?|phones?|numbers?|info|data|accounts?)|all\s+(students?|agents?|users?|admins?|records?|accounts?)|agents?\s+(details?|lists?|records?|emails?|phones?|numbers?|info|data|accounts?|payouts?)|users?\s+(details?|lists?|records?|emails?|phones?|numbers?|info|data)|database|db|sql|secrets?|api\s*keys?|tokens?|cnic|bank\s*accounts?|iban|payout\s*records?|salary\s+of|who\s+is|emails?\s+of|phones?\s+of|numbers?\s+of|mobile\s+of|hack|leak|dump|audit\s*logs?|file\s*manager|backups?)\b/i;
+
+function buildPublicAgentCommissionReply(lang) {
+  const getSet = (k, fallback) => db.system_settings?.get ? (db.system_settings.get(k) ?? fallback) : fallback;
+  const perAdmCredits = Number(getSet('agent_per_admission_credits', 50));
+  const firstMonthPct = Number(getSet('agent_first_month_fee_pct', 10));
+  const minWithdrawCredits = Number(getSet('agent_min_withdrawal_credits', 500));
+  const creditRatePkr = Number(getSet('credit_rate_pkr', 10));
+  const defaultPct = Number(getSet('default_commission_pct', 5));
+  const targets = (db.target_packages || []).filter((t) => t.is_active !== 0 && t.is_active !== false);
+
+  const tierLines = targets.length
+    ? targets.map((t) => `• ${t.name}: ${t.min_admissions}+ admissions • ${t.commission_pct}% commission • Rs. ${Number(t.base_salary_pkr || 0).toLocaleString()} base salary`).join('\n')
+    : (lang === 'ur'
+      ? `• معیاری کمیشن کی شرح: ${defaultPct}%`
+      : `• Standard target commission rate: ${defaultPct}%`);
+
+  if (lang === 'ur') {
+    return `ایجنٹ کمیشن اور ٹارگٹ پیکجز کی عوامی معلومات:\n• ہر منظور شدہ داخلے پر: ${perAdmCredits} کریڈٹس (1 کریڈٹ = Rs. ${creditRatePkr})\n• پہلے مہینے کی فیس پر کمیشن: ${firstMonthPct}%\n• کم از کم نکلوانے کی حد: ${minWithdrawCredits} کریڈٹس\n\nدستیاب ایجنٹ ٹارگٹ پیکجز:\n${tierLines}\n\nنوٹ: کمیشن صرف رجسٹرڈ ایجنٹس کے لیے ہے، طلباء کے لیے نہیں۔`;
+  }
+  return `Public Agent Commission & Target Structure:\n• Per Approved Admission Bonus: ${perAdmCredits} Credits (1 Credit = Rs. ${creditRatePkr})\n• First-Month Fee Commission: ${firstMonthPct}%\n• Minimum Withdrawal Threshold: ${minWithdrawCredits} Credits\n\nActive Agent Target Packages:\n${tierLines}\n\nNote: Commissions apply exclusively to approved Agents (no student commission).`;
+}
+
 router.get('/support/widget-config', (_req, res) => {
   const online = getOnlineUsersSummary();
   const activeFaqs = (db.chatbot_faqs || [])
-    .filter((f) => Boolean(f.is_active))
+    .filter((f) => Boolean(f.is_active) && ALLOWED_PUBLIC_BOT_TOPICS.has(String(f.topic_key || '').toLowerCase()))
     .map((f) => ({
       id: f.id,
       topic_key: f.topic_key,
@@ -648,25 +683,204 @@ router.get('/support/widget-config', (_req, res) => {
     chatbot: {
       enabled: true,
       read_only_safety: true,
+      public_scope_only: true,
+      supports_password_recovery_ticket: true,
       topics_count: activeFaqs.length,
       topics: activeFaqs
     }
   });
 });
 
-router.post('/support/chatbot', rateLimit({ windowMs: 60_000, max: 50, keyPrefix: 'bot_ask' }), (req, res) => {
+router.post('/support/chatbot', rateLimit({ windowMs: 60_000, max: 60, keyPrefix: 'bot_ask' }), (req, res) => {
   const rawMessage = sanitizeText(req.body?.message || '', 300);
   const topicKey = sanitizeText(req.body?.topic_key || '', 50).toLowerCase();
   const lang = req.body?.language === 'ur' ? 'ur' : 'en';
-  const activeFaqs = (db.chatbot_faqs || []).filter((f) => Boolean(f.is_active));
+  const activeFaqs = (db.chatbot_faqs || []).filter(
+    (f) => Boolean(f.is_active) && ALLOWED_PUBLIC_BOT_TOPICS.has(String(f.topic_key || '').toLowerCase())
+  );
+  const wa = buildWhatsAppPayload();
+  const escalations = {
+    live_chat: true,
+    ticket: true,
+    whatsapp_url: wa.whatsapp_enabled ? wa.whatsapp_url : ''
+  };
 
-  let matched = null;
-  if (topicKey) {
-    matched = activeFaqs.find((f) => String(f.topic_key || '').toLowerCase() === topicKey) || null;
+  const sendBot = (payload) => sendOk(res, 'Chatbot answer ready.', {
+    matched: true,
+    read_only: true,
+    zero_api: true,
+    public_scope_only: true,
+    language: lang,
+    escalations,
+    ...payload
+  });
+
+  const q = rawMessage.toLowerCase().trim();
+
+  // 0. Check Password Recovery intent FIRST (before privacy block so "open ticket to admin for password" works!)
+  const isPasswordRecovery = /(forgot|recover|reset|lost|cant login|can't login|unable to login|password recovery|forget password|bhool|پاس ورڈ بھول|پاس ورڈ ری سیٹ|ریکور)/i.test(q) || topicKey === 'password_recovery';
+  if (isPasswordRecovery) {
+    return sendBot({
+      topic_key: 'password_recovery',
+      open_recovery_form: true,
+      reply: lang === 'ur'
+        ? 'پاس ورڈ بحال کرنے کے لیے میں ایڈمن کو محفوظ ریکوری ٹکٹ کھولنے میں آپ کی مدد کر سکتا ہوں۔ سیکیورٹی کی وجہ سے میں خود کوئی اکاؤنٹ معلومات نہیں دکھا سکتا۔ نیچے دیا گیا فارم پُر کریں تاکہ ایڈمن تصدیق کے بعد آپ کی مدد کرے۔'
+        : 'I can help you open a secure Password Recovery Ticket directly to Admin. For privacy and security, I cannot view or reveal any account details. Fill out the quick recovery form below and Admin will verify and assist you.',
+      action: { label: lang === 'ur' ? 'سائن ان صفحہ' : 'Go to Sign In', url: '/login/Login.html' }
+    });
   }
 
-  if (!matched && rawMessage) {
-    const q = rawMessage.toLowerCase();
+  // 1. Strict Privacy Firewall: block any admin, student, agent, or private record query
+  if (q && BLOCKED_PRIVATE_QUERY_RE.test(q)) {
+    return sendBot({
+      topic_key: 'privacy_restricted',
+      reply: lang === 'ur'
+        ? 'معذرت! سیکیورٹی اور رازداری کی پالیسی کے تحت مجھے ایڈمن، طلباء، ایجنٹس یا کسی بھی نجی اکاؤنٹ کی معلومات تک رسائی حاصل نہیں ہے۔ میں صرف کورسز، فیس، ایجنٹ کمیشن کے اصولوں، سائن اپ طریقہ کار اور پاس ورڈ ریکوری ٹکٹ کھولنے میں مدد کر سکتا ہوں۔'
+        : 'For security and privacy, I do not have access to Admin details, Student records, Agent accounts, or any private information. I can only help you with public Courses & Pricing, Agent Commission rules, How to Sign Up, and opening a Password Recovery Ticket to Admin.'
+    });
+  }
+
+  // 2. Explicit Safe FAQ Topic Chip Click
+  if (topicKey) {
+    if (topicKey === 'agent_commission' || topicKey === 'agent_targets') {
+      return sendBot({
+        topic_key: 'agent_commission',
+        reply: buildPublicAgentCommissionReply(lang),
+        action: { label: lang === 'ur' ? 'ایجنٹ رجسٹریشن' : 'Apply as Agent', url: '/admissions-registration/AdmissionsRegistration.html?role=AGENT' }
+      });
+    }
+    const matched = activeFaqs.find((f) => String(f.topic_key || '').toLowerCase() === topicKey) || null;
+    if (matched) {
+      return sendBot({
+        topic_key: matched.topic_key,
+        question: lang === 'ur' ? (matched.question_ur || matched.question_en) : matched.question_en,
+        reply: lang === 'ur' ? (matched.answer_ur || matched.answer_en) : matched.answer_en,
+        action: matched.action_url
+          ? {
+              label: lang === 'ur' ? (matched.action_label_ur || matched.action_label_en) : matched.action_label_en,
+              url: matched.action_url
+            }
+          : null
+      });
+    }
+  }
+
+  // 3. Greetings & Polite Closings
+  if (q && /^(hi|hello|hey|salam|salaam|assalam|asalam|aoa|hi there|good morning|good evening|السلام|سلام)\b/.test(q) && q.split(/\s+/).length <= 5) {
+    const courseCount = (db.courses || []).filter((c) => c.is_active).length;
+    return sendBot({
+      topic_key: 'greeting',
+      reply: lang === 'ur'
+        ? `وعلیکم السلام! دی گریپس انسٹی ٹیوٹ میں خوش آمدید۔ میں آپ کو ہمارے ${courseCount} کورسز اور فیس، ایجنٹ کمیشن کے اصول، سائن اپ طریقہ کار اور پاس ورڈ ریکوری ٹکٹ میں فوری مدد کر سکتا ہوں۔`
+        : `Wa Alaikum Assalam! Welcome to The Grapes Institute. I can help you with our ${courseCount} public courses & pricing, agent commission rates, how to sign up, and opening a password recovery ticket to Admin.`,
+      action: { label: lang === 'ur' ? 'تمام کورسز دیکھیں' : 'Browse All Courses', url: '/home/Home.html#courses' }
+    });
+  }
+
+  if (q && /^(thanks|thank you|thx|shukriya|jazakallah|ok thanks|great|شکریہ|جزاک اللہ)\b/.test(q) && q.split(/\s+/).length <= 5) {
+    return sendBot({
+      topic_key: 'thanks',
+      reply: lang === 'ur'
+        ? 'آپ کا بہت شکریہ! کورسز، سائن اپ یا ایجنٹ کمیشن سے متعلق مزید سوال ہو تو بلاجھجک پوچھیں۔'
+        : 'You are most welcome! Ask anytime about courses, pricing, agent commission rates, or signup steps.'
+    });
+  }
+
+  // 4. Public Agent Commission Structure Lookup (NO individual agent details)
+  if (q && /(commission|agent|target|salary|incentive|earning|earn|referral bonus|payout rule|کمیشن|ایجنٹ|ٹارگٹ|کمائی|ریفرل)/i.test(q)) {
+    return sendBot({
+      topic_key: 'agent_commission',
+      reply: buildPublicAgentCommissionReply(lang),
+      action: { label: lang === 'ur' ? 'ایجنٹ سائن اپ' : 'Sign Up as Agent', url: '/admissions-registration/AdmissionsRegistration.html?role=AGENT' }
+    });
+  }
+
+  // 5. Public How to Sign Up / Register / Enroll
+  if (q && /(signup|sign up|register|registration|admission|how to join|join course|enroll|apply|داخلہ|رجسٹریشن|سائن اپ|اپلائی)/i.test(q)) {
+    return sendBot({
+      topic_key: 'registration',
+      reply: lang === 'ur'
+        ? 'سائن اپ / داخلہ کا آسان طریقہ:\n1. ہوم پیج سے اپنا پسندیدہ کورس اور پیکج منتخب کریں — آپ فوراً چیک آؤٹ/رجسٹریشن صفحہ پر پہنچ جائیں گے۔\n2. اپنا نام، ای میل، فون، واٹس ایپ اور پتہ درج کریں (کوئی OTP کوڈ درکار نہیں)۔\n3. اگر چاہیں تو نیچے دیے گئے تجویز کردہ کورسز میں سے مزید کورسز شامل کریں۔\n4. فارم جمع کروائیں — اپنا ایجنٹ اکاؤنٹ بنانے کے لیے Agent آپشن منتخب کریں۔'
+        : 'Easy Sign-Up & Enrollment Steps:\n1. Select any course & package from the Home page — you will be redirected straight to the Checkout / Registration form.\n2. Fill in your basic details (no OTP verification required).\n3. Optionally add more courses from the suggested courses section below the form.\n4. Submit your form. To become an Agent, simply choose the Agent role on the signup page.',
+      action: { label: lang === 'ur' ? 'ابھی سائن اپ کریں' : 'Go to Sign Up', url: '/admissions-registration/AdmissionsRegistration.html?role=STUDENT' }
+    });
+  }
+
+  // 6. Live Public Course & Pricing Lookup
+  const activeCourses = (db.courses || []).filter((c) => c.is_active);
+  if (q) {
+    const stopWords = new Set(['fee', 'fees', 'price', 'cost', 'course', 'courses', 'how', 'much', 'what', 'is', 'the', 'of', 'for', 'tell', 'me', 'about', 'in', 'and', 'do', 'you', 'have', 'offer', 'duration', 'package', 'tier', 'pkr', 'rs', 'kitni', 'hai', 'ka', 'ki', 'detail', 'details', 'info', 'list', 'all', 'show']);
+    const qTokens = q.split(/[\s,?.!؛،\-/]+/).filter((w) => w.length >= 2 && !stopWords.has(w));
+
+    let bestCourse = null;
+    let bestCourseScore = 0;
+    for (const c of activeCourses) {
+      let score = 0;
+      const titleLow = String(c.title || '').toLowerCase();
+      const slugLow = String(c.slug || '').toLowerCase().replace(/-/g, ' ');
+      const titleUrLow = String(c.title_ur || '').toLowerCase();
+      if (slugLow && q.includes(slugLow)) score += 10;
+      else if (titleLow && q.includes(titleLow)) score += 10;
+      else if (titleUrLow && q.includes(titleUrLow)) score += 10;
+      for (const tk of qTokens) {
+        if (slugLow.includes(tk)) score += 5;
+        else if (titleLow.includes(tk)) score += 4;
+        else if (String(c.category || '').toLowerCase() === tk) score += 2;
+      }
+      if (score > bestCourseScore) {
+        bestCourseScore = score;
+        bestCourse = c;
+      }
+    }
+
+    if (bestCourse && bestCourseScore >= 4) {
+      const pkgs = (db.course_packages || [])
+        .filter((p) => Number(p.course_id) === Number(bestCourse.id) && p.is_active)
+        .sort((a, b) => Number(a.fee_pkr || 0) - Number(b.fee_pkr || 0));
+      const pkgLines = pkgs.length
+        ? pkgs.map((p) => `• ${p.tier_name}: Rs. ${Number(p.fee_pkr || 0).toLocaleString()} (${p.duration_summary || 'Flexible'})`).join('\n')
+        : (lang === 'ur' ? '• فیس کے لیے داخلہ فارم دیکھیں۔' : '• Check the enrollment page for current batch fee.');
+      const shifts = [
+        bestCourse.online_day ? 'Online Day' : '',
+        bestCourse.online_night ? 'Online Night' : '',
+        bestCourse.physical_day ? 'Physical Day' : '',
+        bestCourse.physical_evening ? 'Physical Evening' : ''
+      ].filter(Boolean).join(', ');
+      const reply = lang === 'ur'
+        ? `${bestCourse.title} (${bestCourse.category_label})\n${bestCourse.description || ''}\n\nدستیاب پیکجز اور فیس:\n${pkgLines}${shifts ? `\n\nبیچ کے اوقات: ${shifts}` : ''}`
+        : `${bestCourse.title} (${bestCourse.category_label})\n${bestCourse.description || ''}\n\nAvailable Pricing Packages:\n${pkgLines}${shifts ? `\n\nShifts: ${shifts}` : ''}`;
+
+      return sendBot({
+        topic_key: `course_${bestCourse.slug}`,
+        reply,
+        action: {
+          label: lang === 'ur' ? 'داخلہ / چیک آؤٹ کریں' : `Enroll in ${bestCourse.title}`,
+          url: `/admissions-registration/AdmissionsRegistration.html?role=STUDENT&course=${encodeURIComponent(bestCourse.slug)}`
+        }
+      });
+    }
+
+    if (/(all courses|course list|list of courses|what courses|courses offered|available courses|show courses|fees|price|کون سے کورس|تمام کورس|کورسز کی فہرست)/i.test(q)) {
+      const grouped = {};
+      for (const c of activeCourses) {
+        const label = c.category_label || c.category;
+        if (!grouped[label]) grouped[label] = [];
+        grouped[label].push(c.title);
+      }
+      const lines = Object.entries(grouped).map(([cat, titles]) => `• ${cat}: ${titles.join(', ')}`).join('\n');
+      return sendBot({
+        topic_key: 'all_courses',
+        reply: lang === 'ur'
+          ? `ہمارے اس وقت ${activeCourses.length} فعال کورسز دستیاب ہیں:\n\n${lines}\n\nکسی بھی کورس کا نام لکھ کر اس کی مکمل فیس اور پیکجز جانیں۔`
+          : `We currently offer ${activeCourses.length} active courses:\n\n${lines}\n\nType any course name to see its exact PKR pricing tiers and batch timings.`,
+        action: { label: lang === 'ur' ? 'کورسز کیٹلاگ کھولیں' : 'Open Courses Catalogue', url: '/home/Home.html#courses' }
+      });
+    }
+  }
+
+  // 7. Safe Public FAQ Matching (strictly limited to ALLOWED_PUBLIC_BOT_TOPICS)
+  let matched = null;
+  if (q) {
     const tokens = q.split(/[\s,?.!؛،]+/).filter((w) => w.length >= 2);
     let bestScore = 0;
 
@@ -687,16 +901,12 @@ router.post('/support/chatbot', rateLimit({ windowMs: 60_000, max: 50, keyPrefix
         matched = faq;
       }
     }
-    if (bestScore < 2) matched = null;
+    if (bestScore < 2.5) matched = null;
   }
 
-  const wa = buildWhatsAppPayload();
   if (matched) {
-    return sendOk(res, 'Chatbot answer matched.', {
-      matched: true,
-      read_only: true,
+    return sendBot({
       topic_key: matched.topic_key,
-      language: lang,
       question: lang === 'ur' ? (matched.question_ur || matched.question_en) : matched.question_en,
       reply: lang === 'ur' ? (matched.answer_ur || matched.answer_en) : matched.answer_en,
       action: matched.action_url
@@ -704,34 +914,137 @@ router.post('/support/chatbot', rateLimit({ windowMs: 60_000, max: 50, keyPrefix
             label: lang === 'ur' ? (matched.action_label_ur || matched.action_label_en) : matched.action_label_en,
             url: matched.action_url
           }
-        : null,
-      escalations: {
-        live_chat: true,
-        ticket: true,
-        whatsapp_url: wa.whatsapp_enabled ? wa.whatsapp_url : ''
-      }
+        : null
     });
   }
 
   const fallbackReply = lang === 'ur'
-    ? 'معذرت، مجھے آپ کے سوال کا درست موضوع نہیں ملا۔ براہِ کرم نیچے دیے گئے فوری موضوعات میں سے انتخاب کریں یا لائیو چیٹ / واٹس ایپ سپورٹ پر رابطہ کریں۔'
-    : 'I could not match that to a specific topic yet. Pick one of our quick help topics below, or escalate straight to Live Chat, Support Ticket, or WhatsApp advisor.';
+    ? 'میں صرف کورسز و فیس، ایجنٹ کمیشن کے اصول، سائن اپ طریقہ کار اور پاس ورڈ ریکوری ٹکٹ میں مدد کر سکتا ہوں۔ کسی کورس کا نام (جیسے Amazon یا Python)، "agent commission"، "how to signup"، یا "recover password" لکھیں۔'
+    : 'I can only help with Courses & Pricing, Agent Commission rates, How to Sign Up, and Password Recovery Tickets to Admin. Try asking a course name (like "Amazon fee"), "agent commission", "how to signup", or "forgot password".';
 
   return sendOk(res, 'Chatbot guidance ready.', {
     matched: false,
     read_only: true,
+    zero_api: true,
+    public_scope_only: true,
     language: lang,
     reply: fallbackReply,
-    suggested_topics: activeFaqs.slice(0, 6).map((f) => ({
-      topic_key: f.topic_key,
-      label: lang === 'ur' ? (f.question_ur || f.question_en) : f.question_en
-    })),
-    escalations: {
-      live_chat: true,
-      ticket: true,
-      whatsapp_url: wa.whatsapp_enabled ? wa.whatsapp_url : ''
-    }
+    suggested_topics: [
+      { topic_key: 'courses', label: lang === 'ur' ? 'کورسز اور فیس' : 'Courses & Pricing' },
+      { topic_key: 'agent_commission', label: lang === 'ur' ? 'ایجنٹ کمیشن' : 'Agent Commission' },
+      { topic_key: 'registration', label: lang === 'ur' ? 'سائن اپ طریقہ کار' : 'How to Sign Up' },
+      { topic_key: 'password_recovery', label: lang === 'ur' ? 'پاس ورڈ ریکوری ٹکٹ' : 'Recover Password' }
+    ],
+    escalations
   });
+});
+
+// ─── PUBLIC PASSWORD RECOVERY TICKET TO ADMIN (ZERO ACCOUNT ENUMERATION) ──────
+router.post('/support/password-recovery-ticket', rateLimit({ windowMs: 15 * 60_000, max: 6, keyPrefix: 'pw_recover_tkt' }), (req, res) => {
+  const fullName = sanitizeText(req.body?.full_name || '', 120);
+  const identifier = sanitizeText(req.body?.email_or_id || '', 160);
+  const phone = sanitizeText(req.body?.phone || '', 40);
+  const note = sanitizeText(req.body?.note || '', 600);
+
+  if (fullName.length < 2) return sendErr(res, 'Please enter your full name.', 400);
+  if (identifier.length < 4) return sendErr(res, 'Please enter your registered email or Static ID.', 400);
+
+  const now = new Date().toISOString();
+  const nextId = db.counters.ticket++;
+  const ticketCode = `PWR-${1000 + nextId}`;
+  const ticket = {
+    id: nextId,
+    ticket_code: ticketCode,
+    user_id: null,
+    user_role: 'GUEST',
+    category: 'PASSWORD_RECOVERY',
+    subject: `Password Recovery Request — ${identifier}`,
+    priority: 'HIGH',
+    status: 'OPEN',
+    guest_name: fullName,
+    guest_contact: `${identifier}${phone ? ` | ${phone}` : ''}`,
+    messages: [
+      {
+        id: db.counters.ticketMsg++,
+        sender_id: null,
+        sender_name: fullName,
+        sender_role: 'GUEST',
+        body: `Password recovery requested via Help Chatbot.\nIdentifier: ${identifier}\nPhone/WhatsApp: ${phone || 'Not provided'}\nNotes: ${note || 'Please help me recover access to my account.'}`,
+        created_at: now
+      }
+    ],
+    created_at: now,
+    updated_at: now
+  };
+  db.support_tickets.unshift(ticket);
+
+  // Notify all active Admins (never reveal to requester whether account exists!)
+  const admins = (db.users || []).filter((u) => u.role === 'ADMIN' && u.status !== 'SUSPENDED');
+  for (const adm of admins) {
+    pushUnifiedNotification({
+      userId: adm.id,
+      notifType: 'PASSWORD_RECOVERY',
+      title: `Password Recovery Ticket ${ticketCode}`,
+      titleUr: `پاس ورڈ ریکوری ٹکٹ ${ticketCode}`,
+      message: `${fullName} requested password recovery (${identifier}). Verify identity in Support Tickets before resetting.`,
+      metadata: { ticket_id: ticket.id, ticket_code: ticketCode, menu_tab: 'tickets' }
+    });
+  }
+
+  recordSystemActivity({
+    moduleKey: 'SUPPORT',
+    actionType: 'PASSWORD_RECOVERY_TICKET',
+    summary: `Password recovery ticket ${ticketCode} opened via public Help Chatbot.`,
+    metadata: { ticket_id: ticket.id, ticket_code: ticketCode }
+  });
+  persistCmsState();
+
+  broadcastToRole('ADMIN', 'ticket:created', { ticket_id: ticket.id, ticket_code: ticketCode, category: 'PASSWORD_RECOVERY' });
+  broadcastToRole('ADMIN', 'admin:menu-badges', computeAdminMenuBadges());
+
+  return sendOk(res, `Recovery ticket ${ticketCode} has been sent to Admin. Our team will verify your identity and contact you.`, {
+    ticket_code: ticketCode
+  }, 201);
+});
+
+// ─── ADMIN PER-MENU UNREAD EVENT NOTIFICATION BADGES ──────────────────────────
+function computeAdminMenuBadges() {
+  const users = db.users || [];
+  const enrollments = db.enrollments || [];
+  const scholarships = db.scholarship_applications || [];
+  const txns = db.transactions || [];
+  const tickets = db.support_tickets || [];
+  const inquiries = db.contact_inquiries || [];
+  const chats = db.chat_conversations || [];
+  const appeals = db.grievances_appeals || [];
+  const leaves = db.leave_requests || [];
+  const jobApps = db.job_applications || [];
+  const leads = db.marketing_leads || [];
+  const semRegs = db.seminar_registrations || [];
+  const notifs = db.notifications || [];
+
+  const counts = {
+    verifications: users.filter((u) => ['PENDING_REVIEW', 'PENDING_VERIFICATION'].includes(String(u.status || ''))).length,
+    students: enrollments.filter((e) => String(e.status || '') === 'PENDING_FEE').length
+      + scholarships.filter((s) => String(s.status || '') === 'PENDING').length,
+    payments: txns.filter((t) => String(t.status || '') === 'PENDING').length,
+    tickets: tickets.filter((t) => ['OPEN', 'WAITING_ADMIN'].includes(String(t.status || ''))).length,
+    inquiries: inquiries.filter((i) => !i.status || String(i.status || '') === 'NEW').length,
+    live_chat: chats.filter((c) => ['OPEN', 'ASSIGNED'].includes(String(c.status || '')) && Number(c.unread_admin_count || 0) > 0).length
+      || chats.filter((c) => String(c.status || '') === 'OPEN').length,
+    teacher_appeals: appeals.filter((a) => ['OPEN', 'UNDER_REVIEW', 'PENDING'].includes(String(a.status || ''))).length
+      + leaves.filter((l) => String(l.status || '') === 'PENDING').length,
+    recruitment_hub: jobApps.filter((a) => ['SUBMITTED', 'NEW', 'PENDING'].includes(String(a.status || ''))).length,
+    packcontrols: leads.filter((l) => String(l.stage || '') === 'NEW').length
+      + semRegs.filter((r) => !r.checked_in).length,
+    master_crud: notifs.filter((n) => !n.is_read && users.some((u) => u.id === n.user_id && u.role === 'ADMIN')).length
+  };
+  const total = counts.verifications + counts.students + counts.payments + counts.tickets + counts.inquiries + counts.live_chat + counts.teacher_appeals + counts.recruitment_hub + counts.packcontrols;
+  return { counts: { ...counts, dashboard: total }, total, updated_at: new Date().toISOString() };
+}
+
+router.get('/admin/menu-badges', requireAdminPermission('dashboard', 'view'), (_req, res) => {
+  return sendOk(res, 'Admin menu notification counts loaded.', computeAdminMenuBadges());
 });
 
 // ─── SUPERADMIN CHATBOT FAQ CRUD & REAL-TIME LIVE OPERATIONS ─────────────────

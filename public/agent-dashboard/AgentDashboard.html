@@ -466,34 +466,6 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           </div>
         </form>
 
-        <!-- Two-Step Verification (2FA) Control -->
-        <div class="pt-4 mt-2 border-t border-light-outline-variant flex flex-col gap-gutter-sm">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 class="font-title text-title-md text-light-on-surface">Two-Step Verification (2FA)</h3>
-              <p class="text-body-md text-light-on-surface-variant">Enable or disable Two-Step Verification and select your preferred OTP delivery channel.</p>
-            </div>
-            <span id="twoFactorStatusBadge" class="px-3 py-1 rounded-full bg-light-surface-container-high font-label text-label-sm">2FA: OFF</span>
-          </div>
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-md items-center">
-            <label class="flex items-center gap-2.5 cursor-pointer">
-              <input id="twoFactorToggleChk" type="checkbox" class="rounded border-light-outline-variant text-light-primary focus:ring-light-primary">
-              <span class="font-label text-label-lg text-light-on-surface">Enable Two-Step Verification on Login</span>
-            </label>
-            <label class="flex flex-col gap-1">
-              <span class="font-label text-label-sm text-light-on-surface">Verification Channel</span>
-              <select id="twoFactorChannelSelect" class="px-3.5 py-2 rounded bg-light-surface-container-lowest border border-light-outline-variant text-body-md">
-                <option value="EMAIL">Email OTP</option>
-                <option value="PHONE">Phone (SMS) OTP</option>
-                <option value="WHATSAPP">WhatsApp OTP</option>
-              </select>
-            </label>
-          </div>
-          <div class="flex flex-wrap items-center gap-3">
-            <button id="saveTwoFactorBtn" type="button" class="px-5 py-2 rounded bg-light-secondary text-light-on-secondary font-label text-label-sm">Save 2FA Settings</button>
-            <span id="twoFactorMsg" class="hidden text-body-md"></span>
-          </div>
-        </div>
       </section>
 
       <!-- Tab 4: Upcoming Offers, News & Policies -->

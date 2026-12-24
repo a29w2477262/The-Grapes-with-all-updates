@@ -585,45 +585,6 @@ router.post('/auth/login', rateLimit({ windowMs: 60_000, max: 20, keyPrefix: 'lo
   }
 
   const secProfile = getHostSecurityProfile(req);
-  const loginOtpByPolicy = isOtpRequiredForFlow(req, 'login');
-  if (loginOtpByPolicy || (user.two_factor_enabled && secProfile.two_factor_enforced)) {
-    pruneExpiredOtpChallenges();
-    const channel = ['EMAIL', 'PHONE', 'WHATSAPP'].includes(user.two_factor_channel) ? user.two_factor_channel : 'EMAIL';
-    const rawTarget = channel === 'WHATSAPP' ? (user.whatsapp || user.phone) : channel === 'PHONE' ? user.phone : user.email;
-    const otpLen = Math.max(4, Math.min(8, Number(db.otp_settings?.otp_length || 6)));
-    const ttlMs = Math.max(60, Number(db.otp_settings?.expiry_seconds || 600)) * 1000;
-    const code = String(crypto.randomInt(10 ** (otpLen - 1), 10 ** otpLen));
-    const challenge = {
-      id: crypto.randomUUID(),
-      type: 'LOGIN_2FA',
-      user_id: user.id,
-      channel,
-      code_hash: sha256(code),
-      failed_attempts: 0,
-      max_attempts: Number(db.otp_settings?.max_verify_attempts || 5),
-      expires_at: new Date(Date.now() + ttlMs).toISOString()
-    };
-    db.otp_challenges.push(challenge);
-    if (channel === 'EMAIL' && db.email_settings?.is_configured) {
-      sendTransactionalEmail({
-        to: rawTarget,
-        subject: 'The Grapes Institute — Sign-In Verification Code',
-        text: `Your ${otpLen}-digit sign-in OTP is ${code}. Expires in ${Math.round(ttlMs / 60000)} minutes.`,
-        templateType: 'OTP',
-        flow: 'login'
-      }).catch(() => {});
-    }
-    dispatchOtpWebhook({ kind: 'LOGIN_2FA', channel, recipient: rawTarget, code, static_id: user.static_id });
-    const strict = isStrictOtpGateway();
-    return sendOk(res, `Two-step verification code sent to your ${channel.toLowerCase()} (${maskTarget(channel, rawTarget)}).`, {
-      requires_2fa: true,
-      challenge_id: challenge.id,
-      channel,
-      otp_length: otpLen,
-      masked_target: maskTarget(channel, rawTarget),
-      ...(strict ? {} : { sandbox_code: code })
-    });
-  }
 
   const token = signSessionToken({ uid: user.id, role: user.role, sid: user.static_id });
   setSessionCookie(res, req, token);
@@ -643,160 +604,20 @@ router.post('/auth/login', rateLimit({ windowMs: 60_000, max: 20, keyPrefix: 'lo
   });
 });
 
-router.post('/auth/verify-2fa', rateLimit({ windowMs: 60_000, max: 20, keyPrefix: 'v2fa' }), (req, res) => {
-  pruneExpiredOtpChallenges();
-  const challengeId = sanitizeText(req.body?.challenge_id, 80);
-  const code = sanitizeText(req.body?.code, 12);
-  if (!challengeId || !/^[0-9]{4,8}$/.test(code)) {
-    return sendErr(res, 'Enter the two-step verification code sent to your account.', 400);
-  }
-  const idx = db.otp_challenges.findIndex((c) => c.id === challengeId && c.type === 'LOGIN_2FA');
-  if (idx === -1) return sendErr(res, 'Verification session expired or invalid. Please sign in again.', 400);
-  const ch = db.otp_challenges[idx];
-  if (ch.code_hash !== sha256(code)) {
-    ch.failed_attempts += 1;
-    if (ch.failed_attempts >= (ch.max_attempts || 5)) db.otp_challenges.splice(idx, 1);
-    return sendErr(res, 'Incorrect 2FA verification code.', 401);
-  }
-  db.otp_challenges.splice(idx, 1);
-  const user = findUserById(ch.user_id);
-  if (!user || user.status !== 'ACTIVE') return sendErr(res, 'Account is not active.', 403);
-
-  const token = signSessionToken({ uid: user.id, role: user.role, sid: user.static_id });
-  setSessionCookie(res, req, token);
-  appendAuditLog({
-    actorId: user.id,
-    action: 'LOGIN_2FA_SUCCESS',
-    targetTable: 'users',
-    targetId: user.id,
-    details: { channel: ch.channel },
-    ipAddress: req.ip
-  });
-  return sendOk(res, 'Two-step verification completed.', {
-    user: sanitizeUserPublic(user),
-    redirect_to: redirectRouteForRole(user.role)
-  });
+router.post('/auth/verify-2fa', (_req, res) => {
+  return sendErr(res, 'OTP / two-step verification has been disabled on this platform. Sign in with your password directly.', 410, ['OTP_DISABLED']);
 });
 
-router.post('/auth/signup-otp/send', rateLimit({ windowMs: 60_000, max: 10, keyPrefix: 'sotp_send' }), async (req, res) => {
-  try {
-    pruneExpiredOtpChallenges();
-    const channel = ['EMAIL', 'PHONE', 'WHATSAPP'].includes(String(req.body?.channel || '').toUpperCase())
-      ? String(req.body.channel).toUpperCase()
-      : 'EMAIL';
-    const email = sanitizeText(req.body?.email, 160).toLowerCase();
-    const phone = sanitizeText(req.body?.phone, 32).replace(/\s+/g, '');
-    const whatsapp = sanitizeText(req.body?.whatsapp, 32).replace(/\s+/g, '');
-    const roleHint = String(req.body?.role || 'STUDENT').toUpperCase() === 'AGENT' ? 'agent_registration' : 'student_registration';
-    const lang = req.body?.lang === 'ur' ? 'ur' : 'en';
-
-    const target = channel === 'EMAIL' ? email : channel === 'PHONE' ? phone : whatsapp;
-    const targetValid = channel === 'EMAIL' ? isValidEmail(target) : isValidPhone(target);
-    if (!targetValid) {
-      const label = channel === 'EMAIL' ? 'Email Address' : channel === 'PHONE' ? 'Phone Number' : 'WhatsApp Number';
-      return sendErr(res, `Enter a valid ${label} before requesting your verification OTP.`, 400);
-    }
-
-    db.otp_challenges = db.otp_challenges.filter(
-      (c) => !((c.type === 'SIGNUP_OTP' || c.flow === roleHint) && c.channel === channel && c.target === target)
-    );
-
-    const issued = await issueOtpChallengeWithPolicy({
-      req,
-      channel,
-      target,
-      flow: roleHint,
-      lang
-    });
-    const channelLabel = channel === 'EMAIL' ? 'Email' : channel === 'PHONE' ? 'Phone (SMS)' : 'WhatsApp';
-    const ttlSeconds = Math.max(60, Number(db.otp_settings?.expiry_seconds || 600));
-    const strict = isStrictOtpGateway();
-    const sandbox = !strict && issued.sandbox_code ? issued.sandbox_code : undefined;
-    return sendOk(
-      res,
-      `Verification OTP issued for ${channelLabel} (${issued.target_masked}).`,
-      {
-        challenge_id: issued.challenge_id,
-        channel,
-        otp_length: issued.otp_length,
-        target_masked: issued.target_masked,
-        delivery_status: issued.delivery_status,
-        delivery_error: issued.delivery_error || '',
-        expires_in_seconds: ttlSeconds,
-        ...(sandbox ? { sandbox_code: sandbox, sandbox_codes: { [channel.toLowerCase()]: sandbox } } : {})
-      }
-    );
-  } catch (err) {
-    return sendErr(res, err.message || 'Unable to dispatch verification OTP right now.', 429, ['OTP_RATE_LIMITED']);
-  }
+router.post('/auth/signup-otp/send', (_req, res) => {
+  return sendErr(res, 'OTP verification has been disabled on this platform. Submit the signup form directly.', 410, ['OTP_DISABLED']);
 });
 
-router.post('/auth/signup-otp/verify', rateLimit({ windowMs: 60_000, max: 15, keyPrefix: 'sotp_ver' }), (req, res) => {
-  pruneExpiredOtpChallenges();
-  const channel = ['EMAIL', 'PHONE', 'WHATSAPP'].includes(String(req.body?.channel || '').toUpperCase())
-    ? String(req.body.channel).toUpperCase()
-    : 'EMAIL';
-  const email = sanitizeText(req.body?.email, 160).toLowerCase();
-  const phone = sanitizeText(req.body?.phone, 32).replace(/\s+/g, '');
-  const whatsapp = sanitizeText(req.body?.whatsapp, 32).replace(/\s+/g, '');
-  const code = sanitizeText(
-    req.body?.code || (channel === 'EMAIL' ? req.body?.email_code : channel === 'PHONE' ? req.body?.phone_code : req.body?.whatsapp_code),
-    12
-  );
-  const target = channel === 'EMAIL' ? email : channel === 'PHONE' ? phone : whatsapp;
-
-  if (!code) {
-    return sendErr(res, `Enter the OTP sent to your selected ${channel} channel.`, 400);
-  }
-  const idx = db.otp_challenges.findIndex(
-    (c) => (c.type === 'SIGNUP_OTP' || String(c.flow || '').includes('registration')) && c.channel === channel && c.target === target
-  );
-  if (idx === -1) {
-    return sendErr(res, 'OTP challenge expired or selected contact changed. Please request a fresh OTP.', 400);
-  }
-  const ch = db.otp_challenges[idx];
-  const maxAttempts = Number(ch.max_attempts || db.otp_settings?.max_verify_attempts || 5);
-  if (ch.code_hash !== sha256(code)) {
-    ch.failed_attempts = Number(ch.failed_attempts || ch.attempts || 0) + 1;
-    ch.attempts = ch.failed_attempts;
-    if (ch.failed_attempts >= maxAttempts) db.otp_challenges.splice(idx, 1);
-    return sendErr(res, `Invalid ${channel} OTP code. Please check and retry.`, 400);
-  }
-
-  db.otp_challenges.splice(idx, 1);
-  const proofToken = signSessionToken({ typ: 'SIGNUP_OTP_PROOF', channel, target, email, phone, whatsapp });
-  const channelLabel = channel === 'EMAIL' ? 'Email' : channel === 'PHONE' ? 'Phone (SMS)' : 'WhatsApp';
-  return sendOk(res, `${channelLabel} verified! You may now submit your application.`, {
-    otp_proof_token: proofToken,
-    verified_channel: channel,
-    verified_channels: {
-      email: channel === 'EMAIL',
-      phone: channel === 'PHONE',
-      whatsapp: channel === 'WHATSAPP'
-    }
-  });
+router.post('/auth/signup-otp/verify', (_req, res) => {
+  return sendErr(res, 'OTP verification has been disabled on this platform. Submit the signup form directly.', 410, ['OTP_DISABLED']);
 });
 
-router.patch('/auth/two-factor', requireAuth, (req, res) => {
-  const enabled = Boolean(req.body?.enabled);
-  const channel = ['EMAIL', 'PHONE', 'WHATSAPP'].includes(req.body?.channel)
-    ? req.body.channel
-    : (req.user.two_factor_channel || 'EMAIL');
-  req.user.two_factor_enabled = enabled;
-  req.user.two_factor_channel = channel;
-  req.user.updated_at = new Date().toISOString();
-  appendAuditLog({
-    actorId: req.user.id,
-    action: enabled ? 'USER_2FA_ENABLED' : 'USER_2FA_DISABLED',
-    targetTable: 'users',
-    targetId: req.user.id,
-    details: { channel },
-    ipAddress: req.ip
-  });
-  persistCmsState();
-  return sendOk(res, `Two-step verification ${enabled ? 'enabled' : 'disabled'} (${channel}).`, {
-    user: sanitizeUserPublic(req.user)
-  });
+router.patch('/auth/two-factor', requireAuth, (_req, res) => {
+  return sendErr(res, 'OTP / two-step verification settings have been removed from this platform.', 410, ['OTP_DISABLED']);
 });
 
 router.post('/auth/logout', (req, res) => {
@@ -1630,11 +1451,11 @@ router.get('/public/site-config', (req, res) => {
     target_packages: db.target_packages.filter((tp) => tp.is_active),
     security: sec,
     otp_policy: {
-      student_registration: isOtpRequiredForFlow(req, 'student_registration'),
-      agent_registration: isOtpRequiredForFlow(req, 'agent_registration'),
-      login: isOtpRequiredForFlow(req, 'login'),
-      otp_length: Number(db.otp_settings?.otp_length || 6),
-      channels: db.otp_settings?.channels || { email: true, phone: true, whatsapp: true }
+      enabled: false,
+      student_registration: false,
+      agent_registration: false,
+      login: false,
+      channels: { email: false, phone: false, whatsapp: false }
     },
     maintenance_mode: db.maintenance_mode || { enabled: false },
     public_connectivity: {

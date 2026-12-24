@@ -557,9 +557,45 @@ function createInitialStore() {
   ];
 
   const target_packages = [
-    { id: 1, name: 'Starter Target', min_admissions: 4, credit_cost: 500, base_salary_pkr: 10000, commission_pct: 5.0, is_active: 1 },
-    { id: 2, name: 'Growth Target', min_admissions: 8, credit_cost: 900, base_salary_pkr: 22000, commission_pct: 6.0, is_active: 1 },
-    { id: 3, name: 'Pro Agency', min_admissions: 15, credit_cost: 1500, base_salary_pkr: 45000, commission_pct: 8.0, is_active: 1 }
+    {
+      id: 1,
+      name: 'Starter Target',
+      badge: 'Best for Beginners',
+      tagline: 'Start earning steady monthly income with 4 admissions.',
+      description: 'Ideal for new education partners launching their student referral network.',
+      thumbnail_url: '/assets/images/agent-offer-starter.jpg',
+      min_admissions: 4,
+      credit_cost: 500,
+      base_salary_pkr: 10000,
+      commission_pct: 5.0,
+      is_active: 1
+    },
+    {
+      id: 2,
+      name: 'Growth Target',
+      badge: 'Most Popular',
+      tagline: 'Double your base salary and unlock 6% bonus commission.',
+      description: 'Built for active agents and counselors closing 8+ admissions each month.',
+      thumbnail_url: '/assets/images/agent-offer-growth.jpg',
+      min_admissions: 8,
+      credit_cost: 900,
+      base_salary_pkr: 22000,
+      commission_pct: 6.0,
+      is_active: 1
+    },
+    {
+      id: 3,
+      name: 'Pro Agency',
+      badge: 'Top Tier Partner',
+      tagline: 'Maximum salary plus 8% commission for high-volume agencies.',
+      description: 'Designed for established teams and training partners bringing 15+ students/month.',
+      thumbnail_url: '/assets/images/agent-offer-pro.jpg',
+      min_admissions: 15,
+      credit_cost: 1500,
+      base_salary_pkr: 45000,
+      commission_pct: 8.0,
+      is_active: 1
+    }
   ];
 
   const agent_target_subscriptions = [
@@ -1684,11 +1720,11 @@ function createInitialStore() {
     {
       id: 2,
       topic_key: 'login',
-      keywords: ['login', 'sign in', 'password', 'otp', '2fa', 'static id', 'forgot', 'لاگ ان', 'پاس ورڈ', 'او ٹی پی'],
-      question_en: 'How do I log in or verify my password / 2FA?',
-      question_ur: 'میں لاگ ان کیسے کروں یا پاس ورڈ / 2FA کی تصدیق کیسے کروں؟',
-      answer_en: 'Use your registered Email or Static ID (e.g., TGI-STU-1042 / TGI-AGT-0419) on the Sign-In page. First-time approved users can claim their password once, and optional 2FA OTP protects Email, SMS, or WhatsApp logins.',
-      answer_ur: 'سائن ان صفحے پر اپنا رجسٹرڈ ای میل یا اسٹیٹک آئی ڈی استعمال کریں۔ پہلی بار منظور شدہ صارفین ایک بار اپنا پاس ورڈ سیٹ کر سکتے ہیں اور 2FA OTP سیکیورٹی فعال کر سکتے ہیں۔',
+      keywords: ['login', 'sign in', 'password', 'static id', 'forgot', 'recover', 'لاگ ان', 'پاس ورڈ'],
+      question_en: 'How do I log in or recover my password?',
+      question_ur: 'میں لاگ ان کیسے کروں یا اپنا پاس ورڈ کیسے بحال کروں؟',
+      answer_en: 'Use your registered Email or Static ID (e.g., TGI-STU-1042 / TGI-AGT-0419) with your password on the Sign-In page. If you forgot your password, click "Recover Password" right here in chat to open a private ticket to Admin.',
+      answer_ur: 'سائن ان صفحے پر اپنا رجسٹرڈ ای میل یا اسٹیٹک آئی ڈی اور پاس ورڈ درج کریں۔ اگر آپ پاس ورڈ بھول گئے ہیں تو اسی چیٹ میں "Recover Password" پر کلک کر کے ایڈمن کو ٹکٹ بھیجیں۔',
       action_label_en: 'Go to Sign In',
       action_label_ur: 'سائن ان پر جائیں',
       action_url: '/login/Login.html',
@@ -2643,6 +2679,36 @@ export function applySnapshotToDb(raw) {
     db.counters.submission = maxNext(db.assignment_submissions, db.counters.submission);
     db.counters.subscription = maxNext(db.agent_target_subscriptions, db.counters.subscription);
     db.counters.targetPackage = maxNext(db.target_packages, db.counters.targetPackage);
+    const defaultOfferMeta = {
+      1: {
+        badge: 'Best for Beginners',
+        tagline: 'Start earning steady monthly income with 4 admissions.',
+        description: 'Ideal for new education partners launching their student referral network.',
+        thumbnail_url: '/assets/images/agent-offer-starter.jpg'
+      },
+      2: {
+        badge: 'Most Popular',
+        tagline: 'Double your base salary and unlock 6% bonus commission.',
+        description: 'Built for active agents and counselors closing 8+ admissions each month.',
+        thumbnail_url: '/assets/images/agent-offer-growth.jpg'
+      },
+      3: {
+        badge: 'Top Tier Partner',
+        tagline: 'Maximum salary plus 8% commission for high-volume agencies.',
+        description: 'Designed for established teams and training partners bringing 15+ students/month.',
+        thumbnail_url: '/assets/images/agent-offer-pro.jpg'
+      }
+    };
+    if (Array.isArray(db.target_packages)) {
+      for (const tp of db.target_packages) {
+        const meta = defaultOfferMeta[Number(tp?.id)];
+        if (!meta) continue;
+        if (!tp.thumbnail_url) tp.thumbnail_url = meta.thumbnail_url;
+        if (!tp.badge) tp.badge = meta.badge;
+        if (!tp.tagline) tp.tagline = meta.tagline;
+        if (!tp.description) tp.description = meta.description;
+      }
+    }
     db.counters.referral = maxNext(db.referral_codes, db.counters.referral);
     db.counters.paymentMethod = maxNext(db.payment_methods, db.counters.paymentMethod);
     db.counters.tx = maxNext(db.transactions, db.counters.tx);

@@ -382,9 +382,7 @@
     adminVerifySmtp: () => apiRequest('/admin/email-settings/test-connection', { method: 'POST', body: {} }),
     adminSendTestEmail: (to) => apiRequest('/admin/email-settings/test-send', { method: 'POST', body: { to } }),
     adminGetEmailLogs: () => apiRequest('/admin/email-logs'),
-    adminGetOtpSettings: () => apiRequest('/admin/otp-settings'),
-    adminUpdateOtpSettings: (data) => apiRequest('/admin/otp-settings', { method: 'PATCH', body: data }),
-    adminSendTestOtp: (data) => apiRequest('/admin/otp-settings/test-send', { method: 'POST', body: data }),
+    // Email delivery logs (OTP settings removed)
 
     // Admin Mobile App QR & APK Manager
     adminGetMobileAppQr: () => apiRequest('/admin/mobile-app-qr'),
@@ -405,6 +403,25 @@
     adminFmRename: (filePath, newName) => apiRequest('/admin/files/rename', { method: 'POST', body: { path: filePath, new_name: newName } }),
     adminFmDelete: (filePath, recursive = false) => apiRequest(`/admin/files?path=${encodeURIComponent(filePath)}${recursive ? '&recursive=1' : ''}`, { method: 'DELETE' }),
     adminFmRestore: (filePath, backupId) => apiRequest('/admin/files/restore', { method: 'POST', body: { path: filePath, backup_id: backupId } }),
+
+    // Admin Master CRUD (all records & registrations)
+    adminCrudSchema: () => apiRequest('/admin/crud/schema'),
+    adminCrudList: (collection, opts = {}, pageArg = 1, limitArg = 50) => {
+      const q = typeof opts === 'object' && opts !== null ? (opts.q || '') : String(opts || '');
+      const page = typeof opts === 'object' && opts !== null ? (opts.page || 1) : pageArg;
+      const limit = typeof opts === 'object' && opts !== null ? (opts.limit || 50) : limitArg;
+      return apiRequest(`/admin/crud/${encodeURIComponent(collection)}?q=${encodeURIComponent(q)}&page=${encodeURIComponent(page)}&limit=${encodeURIComponent(limit)}`);
+    },
+    adminCrudGet: (collection, id) => apiRequest(`/admin/crud/${encodeURIComponent(collection)}/${encodeURIComponent(id)}`),
+    adminCrudCreate: (collection, body) => apiRequest(`/admin/crud/${encodeURIComponent(collection)}`, { method: 'POST', body }),
+    adminCrudUpdate: (collection, id, body) => apiRequest(`/admin/crud/${encodeURIComponent(collection)}/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
+    adminCrudDelete: (collection, id) => apiRequest(`/admin/crud/${encodeURIComponent(collection)}/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    adminCrudGlobalSearch: (q) => apiRequest(`/admin/crud/global-search?q=${encodeURIComponent(q)}`),
+    adminCrudGetSettings: () => apiRequest('/admin/crud-settings'),
+    adminCrudUpdateSettings: (section, entries) => apiRequest(`/admin/crud-settings/${encodeURIComponent(section)}`, { method: 'PATCH', body: { entries } }),
+    adminImportCourses: (body) => apiRequest('/admin/courses/import', { method: 'POST', body }),
+    adminGetMenuBadges: () => apiRequest('/admin/menu-badges'),
+    openPasswordRecoveryTicket: (body) => apiRequest('/support/password-recovery-ticket', { method: 'POST', body }),
 
     // Admin Announcement Bars, Promotions & Popups
     adminListAnnouncementBars: () => apiRequest('/admin/announcement-bars'),
@@ -901,10 +918,10 @@
         secBanner.classList.remove('hidden');
         if (security.is_local_host) {
           secBanner.className = 'mt-1 px-3 py-1.5 rounded bg-success-container text-on-success-container text-label-sm font-label';
-          secBanner.textContent = `Localhost / Local IP (${security.hostname}) — OTP & 2FA optional for local testing`;
+          secBanner.textContent = `Localhost / Local IP (${security.hostname}) — Direct password login active`;
         } else {
-          secBanner.className = 'mt-1 px-3 py-1.5 rounded bg-warning-container text-on-warning-container text-label-sm font-label';
-          secBanner.textContent = `Hosted Domain (${security.hostname}) — Full OTP & 2FA security active`;
+          secBanner.className = 'mt-1 px-3 py-1.5 rounded bg-light-surface-container-low text-light-on-surface text-label-sm font-label';
+          secBanner.textContent = `Hosted Domain (${security.hostname}) — Direct password login active`;
         }
       }
 
@@ -1337,14 +1354,8 @@
 
     const targetSel = document.getElementById('regAgentTargetSelect');
     window.TGIApi.getPublicSiteConfig().then((res) => {
-      const sec = res.data?.security;
-      const twoFaChk = document.getElementById('regEnable2faChk');
-      if (twoFaChk && sec) {
-        twoFaChk.checked = Boolean(sec.is_hosted_domain);
-      }
-
       const tps = res.data?.target_packages || [];
-      if (targetSel && tps.length) {
+      if (targetSel && targetSel.tagName === 'SELECT' && tps.length) {
         targetSel.textContent = '';
         for (const tp of tps) {
           const opt = document.createElement('option');
@@ -1504,7 +1515,7 @@
         phone,
         whatsapp,
         use_signup_credits: false,
-        enable_two_factor: Boolean(document.getElementById('regEnable2faChk')?.checked),
+        enable_two_factor: false,
         address,
         city,
         province,
@@ -4606,23 +4617,8 @@
 
           const td4 = el('td', 'px-3 py-2.5 align-top');
           const secCol = el('div', 'flex flex-col gap-1.5');
-          const tfaLbl = el('label', 'inline-flex items-center gap-1.5 text-[11px] font-label cursor-pointer');
-          const tfaChk = document.createElement('input');
-          tfaChk.type = 'checkbox';
-          tfaChk.checked = Boolean(u.two_factor_enabled);
-          tfaChk.className = 'rounded';
-          tfaLbl.append(tfaChk, document.createTextNode('2FA Enabled'));
-          const chanSel = document.createElement('select');
-          chanSel.className = 'px-2 py-1 rounded border border-light-outline-variant bg-white text-[11px]';
-          ['EMAIL', 'PHONE', 'WHATSAPP'].forEach((ch) => {
-            const o = document.createElement('option');
-            o.value = ch;
-            o.textContent = ch;
-            if ((u.two_factor_channel || 'EMAIL') === ch) o.selected = true;
-            chanSel.appendChild(o);
-          });
           const secResetRow = el('div', 'flex flex-wrap gap-1');
-          const rst2fa = el('button', 'px-2 py-0.5 rounded bg-warning-container text-on-warning-container text-[10px] font-label', 'Reset 2FA');
+          const rst2fa = el('button', 'px-2 py-0.5 rounded bg-warning-container text-on-warning-container text-[10px] font-label', 'Reset Security');
           rst2fa.type = 'button';
           rst2fa.addEventListener('click', async () => {
             try {
@@ -4631,17 +4627,8 @@
               await loadOverview();
             } catch (err) { adminToast(err.message, true); }
           });
-          const rstOtp = el('button', 'px-2 py-0.5 rounded border border-light-outline-variant bg-white text-[10px] font-label', 'Reset OTP');
-          rstOtp.type = 'button';
-          rstOtp.addEventListener('click', async () => {
-            try {
-              const out = await window.TGIApi.adminResetUserSecurity(u.id, 'reset_otp');
-              adminToast(out.message);
-              await loadOverview();
-            } catch (err) { adminToast(err.message, true); }
-          });
-          secResetRow.append(rst2fa, rstOtp);
-          secCol.append(tfaLbl, chanSel, secResetRow);
+          secResetRow.append(rst2fa);
+          secCol.append(secResetRow);
           td4.appendChild(secCol);
 
           const td5 = el('td', 'px-3 py-2.5 align-top');

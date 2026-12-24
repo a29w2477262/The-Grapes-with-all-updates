@@ -1286,13 +1286,13 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       </section>
 
       <!-- ══════════════════════════════════════════════════════════════════ -->
-      <!-- PANEL 11B: MANAGE ALL USERS (2FA, OTP, PASSWORDS & BALANCES)       -->
+      <!-- PANEL 11B: MANAGE ALL USERS (PASSWORDS, ROLES & BALANCES)          -->
       <!-- ══════════════════════════════════════════════════════════════════ -->
       <section id="admin-panel-users" class="admin-panel hidden flex-col gap-4 bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-5">
         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-light-outline-variant pb-3">
           <div>
             <h2 class="font-title text-title-lg text-light-on-surface">Manage All Users, Security Resets &amp; Credits</h2>
-            <p class="text-body-md text-light-on-surface-variant">Full admin control over every user account: edit contact details, toggle 2FA, reset OTPs/passwords, deduct or add credits, and suspend access.</p>
+            <p class="text-body-md text-light-on-surface-variant">Full admin control over every user account: edit contact details, reset passwords, deduct or add credits, and suspend access.</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <input id="adminUsersSearch" type="search" placeholder="Search name, email, Static ID..." class="px-3 py-2 rounded border border-light-outline-variant text-body-md min-w-[220px]">
@@ -1312,7 +1312,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
                 <th class="px-3 py-2.5 font-label text-label-sm uppercase">User &amp; Static ID</th>
                 <th class="px-3 py-2.5 font-label text-label-sm uppercase">Contact &amp; City</th>
                 <th class="px-3 py-2.5 font-label text-label-sm uppercase">Role &amp; Status</th>
-                <th class="px-3 py-2.5 font-label text-label-sm uppercase">2FA &amp; OTP</th>
+                <th class="px-3 py-2.5 font-label text-label-sm uppercase">Security</th>
                 <th class="px-3 py-2.5 font-label text-label-sm uppercase">Credits</th>
                 <th class="px-3 py-2.5 font-label text-label-sm uppercase">Admin Controls</th>
               </tr>
@@ -1382,7 +1382,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
               <option value="transactions">Financial Transactions &amp; Credit Ledger</option>
               <option value="students">Student Directory &amp; Credits</option>
               <option value="agents">Agent Directory &amp; Commissions</option>
-              <option value="users">All Portal Users &amp; 2FA/OTP Security</option>
+              <option value="users">All Portal Users &amp; Account Security</option>
               <option value="verifications">CNIC / Bay-Form ID Verifications</option>
               <option value="enrollments">Course Enrollments &amp; Fee Status</option>
               <option value="tickets">Member Support Tickets</option>

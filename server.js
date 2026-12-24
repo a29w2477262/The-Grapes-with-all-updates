@@ -14,6 +14,8 @@ import platformControlRoutes from './src/platformControlRoutes.js';
 import mobileApiRoutes from './src/mobileApiRoutes.js';
 import heroMediaJobsRoutes from './src/heroMediaJobsRoutes.js';
 import adminFileManagerRoutes from './src/adminFileManagerRoutes.js';
+import adminCrudRoutes from './src/adminCrudRoutes.js';
+import courseImportExportRoutes from './src/courseImportExportRoutes.js';
 import realtimeRouter, { attachRealtimeServer } from './src/realtimeHub.js';
 import seoRoutes, { resolveOrigin } from './src/seoRoutes.js';
 import { db, applySnapshotToDb, findUserById } from './src/db.js';
@@ -242,6 +244,8 @@ app.use('/api/v1', platformControlRoutes);
 app.use('/api/v1', mobileApiRoutes);
 app.use('/api/v1', heroMediaJobsRoutes);
 app.use('/api/v1', adminFileManagerRoutes);
+app.use('/api/v1', adminCrudRoutes);
+app.use('/api/v1', courseImportExportRoutes);
 app.use('/api/v1', realtimeRouter);
 
 // Public HTML routes eligible for Search Console verification & AdSense publisher script (never private portals)
@@ -374,6 +378,15 @@ app.get('/*.html', (req, res, next) => {
   }
   if (isAdminPage && !html.includes('tgi-admin-file-manager.js')) {
     scriptTags.push('<script src="/assets/js/tgi-admin-file-manager.js" defer></script>');
+  }
+  if (isAdminPage && !html.includes('tgi-admin-crud-manager.js')) {
+    scriptTags.push('<script src="/assets/js/tgi-admin-crud-manager.js" defer></script>');
+  }
+  if (isAdminPage && !html.includes('tgi-admin-courses-io.js')) {
+    scriptTags.push('<script src="/assets/js/tgi-admin-courses-io.js" defer></script>');
+  }
+  if (isAdminPage && !html.includes('tgi-admin-menu-badges.js')) {
+    scriptTags.push('<script src="/assets/js/tgi-admin-menu-badges.js" defer></script>');
   }
   if (scriptTags.length > 0 && html.includes('</body>')) {
     html = html.replace('</body>', `  ${scriptTags.join('\n  ')}\n</body>`);
