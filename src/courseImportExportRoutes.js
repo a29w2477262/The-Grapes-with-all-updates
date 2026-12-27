@@ -36,6 +36,8 @@ const TEMPLATE_COLUMNS = [
   'thumbnail_url',
   'feature_video_url',
   'policy_video_url',
+  'how_to_join_video_url',
+  'benefits_toc_video_url',
   'rating',
   'is_active',
   'online_day',
@@ -124,6 +126,8 @@ function buildFlatCourseRows() {
         thumbnail_url: c.thumbnail_url || '',
         feature_video_url: c.feature_video_url || '',
         policy_video_url: c.policy_video_url || '',
+        how_to_join_video_url: c.how_to_join_video_url || '',
+        benefits_toc_video_url: c.benefits_toc_video_url || '',
         rating: c.rating ?? 4.8,
         is_active: c.is_active ? 1 : 0,
         online_day: c.online_day ? 1 : 0,
@@ -155,6 +159,8 @@ function buildFlatCourseRows() {
         thumbnail_url: c.thumbnail_url || '',
         feature_video_url: c.feature_video_url || '',
         policy_video_url: c.policy_video_url || '',
+        how_to_join_video_url: c.how_to_join_video_url || '',
+        benefits_toc_video_url: c.benefits_toc_video_url || '',
         rating: c.rating ?? 4.8,
         is_active: c.is_active ? 1 : 0,
         online_day: c.online_day ? 1 : 0,
@@ -190,6 +196,8 @@ function buildTemplateSampleRows() {
       thumbnail_url: '/assets/images/course_digital_marketing.jpg',
       feature_video_url: '',
       policy_video_url: '',
+      how_to_join_video_url: '',
+      benefits_toc_video_url: '',
       rating: 4.9,
       is_active: 1,
       online_day: 1,
@@ -218,6 +226,8 @@ function buildTemplateSampleRows() {
       thumbnail_url: '/assets/images/course_digital_marketing.jpg',
       feature_video_url: '',
       policy_video_url: '',
+      how_to_join_video_url: '',
+      benefits_toc_video_url: '',
       rating: 4.9,
       is_active: 1,
       online_day: 1,
@@ -413,6 +423,8 @@ router.post('/admin/courses/import', verifySameOriginMutation, requireAdminPermi
     const thumbRaw = sanitizeText(rawRow.thumbnail_url || '', 500);
     const featVidRaw = sanitizeText(rawRow.feature_video_url || '', 500);
     const polVidRaw = sanitizeText(rawRow.policy_video_url || '', 500);
+    const joinVidRaw = sanitizeText(rawRow.how_to_join_video_url || '', 500);
+    const benVidRaw = sanitizeText(rawRow.benefits_toc_video_url || '', 500);
 
     if (!groupedCourses.has(groupKey)) {
       groupedCourses.set(groupKey, {
@@ -428,6 +440,8 @@ router.post('/admin/courses/import', verifySameOriginMutation, requireAdminPermi
         thumbnail_url: thumbRaw ? (safeHttpOrUploadUrl(thumbRaw, 500) || '') : '',
         feature_video_url: featVidRaw ? (safeHttpOrUploadUrl(featVidRaw, 500) || '') : '',
         policy_video_url: polVidRaw ? (safeHttpOrUploadUrl(polVidRaw, 500) || '') : '',
+        how_to_join_video_url: joinVidRaw ? (safeHttpOrUploadUrl(joinVidRaw, 500) || '') : '',
+        benefits_toc_video_url: benVidRaw ? (safeHttpOrUploadUrl(benVidRaw, 500) || '') : '',
         rating: Math.min(5, Math.max(1, Number(rawRow.rating) || 4.8)),
         is_active: parseBoolFlag(rawRow.is_active, 1),
         online_day: parseBoolFlag(rawRow.online_day, 1),
@@ -505,6 +519,8 @@ router.post('/admin/courses/import', verifySameOriginMutation, requireAdminPermi
       if (data.thumbnail_url) courseObj.thumbnail_url = data.thumbnail_url;
       if (data.feature_video_url) courseObj.feature_video_url = data.feature_video_url;
       if (data.policy_video_url) courseObj.policy_video_url = data.policy_video_url;
+      if (data.how_to_join_video_url) courseObj.how_to_join_video_url = data.how_to_join_video_url;
+      if (data.benefits_toc_video_url) courseObj.benefits_toc_video_url = data.benefits_toc_video_url;
       courseObj.rating = data.rating;
       courseObj.is_active = data.is_active;
       courseObj.online_day = data.online_day;
@@ -530,6 +546,8 @@ router.post('/admin/courses/import', verifySameOriginMutation, requireAdminPermi
         thumbnail_url: data.thumbnail_url || db.courses[0]?.thumbnail_url || '/assets/images/course_ecommerce.jpg',
         feature_video_url: data.feature_video_url,
         policy_video_url: data.policy_video_url,
+        how_to_join_video_url: data.how_to_join_video_url,
+        benefits_toc_video_url: data.benefits_toc_video_url,
         description: data.description || `Practical training course in ${data.title}.`,
         description_ur: '',
         benefits: data.benefits.length ? data.benefits : ['Hands-on practical assignments', 'Verified QR certificate'],

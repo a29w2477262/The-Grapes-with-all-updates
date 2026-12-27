@@ -429,9 +429,12 @@
     adminUpdateAnnouncementBar: (id, data) => apiRequest(`/admin/announcement-bars/${encodeURIComponent(id)}`, { method: 'PATCH', body: data }),
     adminDeleteAnnouncementBar: (id) => apiRequest(`/admin/announcement-bars/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
+    getActivePromotions: () => apiRequest('/promotions/active'),
     adminListPromotions: () => apiRequest('/admin/promotions'),
     adminCreatePromotion: (data) => apiRequest('/admin/promotions', { method: 'POST', body: data }),
     adminUpdatePromotion: (id, data) => apiRequest(`/admin/promotions/${encodeURIComponent(id)}`, { method: 'PATCH', body: data }),
+    adminDuplicatePromotion: (id) => apiRequest(`/admin/promotions/${encodeURIComponent(id)}/duplicate`, { method: 'POST', body: {} }),
+    adminBulkPromotions: (action, ids) => apiRequest('/admin/promotions/bulk', { method: 'POST', body: { action, ids } }),
     adminArchivePromotion: (id) => apiRequest(`/admin/promotions/${encodeURIComponent(id)}/archive`, { method: 'POST', body: {} }),
     adminRestorePromotion: (id) => apiRequest(`/admin/promotions/${encodeURIComponent(id)}/restore`, { method: 'POST', body: {} }),
     adminDeletePromotion: (id) => apiRequest(`/admin/promotions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
@@ -1179,7 +1182,11 @@
       password: 'regPassword',
       confirm_password: 'regConfirmPassword',
       doc_number: 'regDocNumber',
-      referral_code: 'refCodeInput'
+      referral_code: 'refCodeInput',
+      terms_accepted: 'regTermsChk',
+      photo_file: 'regPhotoFile',
+      doc_front_file: 'regDocFrontFile',
+      doc_back_file: 'regDocBackFile'
     };
 
     function resolveFieldErrorInput(key) {
@@ -1198,11 +1205,20 @@
       return document.getElementById(baseId);
     }
 
+    function resolveFieldVisualTarget(key, inp) {
+      if (!inp) return null;
+      if (key === 'terms_accepted') return inp.closest('label') || inp.parentElement || inp;
+      if (key.endsWith('_file')) return inp.closest('label, .border-dashed, .border') || inp.parentElement || inp;
+      return inp;
+    }
+
     function clearFieldErrors() {
-      for (const elId of [...Object.values(FIELD_INPUT_MAP), 'regProvinceCustom', 'regCityCustom']) {
+      for (const [key, elId] of [...Object.entries(FIELD_INPUT_MAP), ['province_custom', 'regProvinceCustom'], ['city_custom', 'regCityCustom']]) {
         const inp = document.getElementById(elId);
+        const vis = resolveFieldVisualTarget(key, inp);
         if (inp) inp.classList.remove('border-light-error', 'ring-2', 'ring-light-error/30');
-        const oldNote = inp?.parentElement?.querySelector('.tgi-field-err');
+        if (vis && vis !== inp) vis.classList.remove('border-light-error', 'ring-2', 'ring-light-error/30', 'rounded');
+        const oldNote = inp?.parentElement?.querySelector('.tgi-field-err') || vis?.parentElement?.querySelector('.tgi-field-err');
         if (oldNote) oldNote.remove();
       }
       if (errorsSummary) {
@@ -1224,11 +1240,15 @@
         for (const [key, msg] of entries) {
           ul.appendChild(el('li', '', trPhrase(msg)));
           const inp = resolveFieldErrorInput(key);
-          if (inp) {
-            inp.classList.add('border-light-error', 'ring-2', 'ring-light-error/30');
-            if (!firstTarget) firstTarget = inp;
-            const note = el('span', 'tgi-field-err text-[12px] text-light-error font-medium mt-0.5', trPhrase(msg));
-            inp.parentElement?.appendChild(note);
+          const vis = resolveFieldVisualTarget(key, inp);
+          if (vis) {
+            vis.classList.add('border-light-error', 'ring-2', 'ring-light-error/30');
+            if (key === 'terms_accepted' && vis !== inp) vis.classList.add('rounded');
+            if (!firstTarget) firstTarget = inp || vis;
+            const noteHost = (key === 'terms_accepted' ? vis.parentElement : inp?.parentElement) || vis.parentElement;
+            if (noteHost && !noteHost.querySelector('.tgi-field-err')) {
+              noteHost.appendChild(el('span', 'tgi-field-err block text-[12px] text-light-error font-medium mt-0.5', trPhrase(msg)));
+            }
           }
         }
         errorsSummary.appendChild(ul);
@@ -1237,18 +1257,32 @@
       if (firstTarget && typeof firstTarget.focus === 'function') firstTarget.focus();
     }
 
+    function updateSubmitBtnLabel() {
+      if (!submitBtn || isSubmitting) return;
+      const cartLen = (window.TGICourseCart && typeof window.TGICourseCart.getItems === 'function')
+        ? window.TGICourseCart.getItems().length
+        : 0;
+      const hasCourse = selectedRole === 'STUDENT' && cartLen > 0;
+      submitBtn.textContent = trPhrase(
+        hasCourse ? 'Submit & Proceed to Checkout' : 'Submit Application & Go to Dashboard'
+      );
+    }
+
     const roleStudentBtn = document.getElementById('roleStudentBtn');
     const roleAgentBtn = document.getElementById('roleAgentBtn');
     roleStudentBtn?.addEventListener('click', () => {
       selectedRole = 'STUDENT';
+      updateSubmitBtnLabel();
     });
     roleAgentBtn?.addEventListener('click', () => {
       selectedRole = 'AGENT';
+      updateSubmitBtnLabel();
     });
     if (selectedRole === 'AGENT') roleAgentBtn?.click();
 
     document.getElementById('docCnicBtn')?.addEventListener('click', () => { selectedDocType = 'CNIC'; });
     document.getElementById('docBayFormBtn')?.addEventListener('click', () => { selectedDocType = 'BAY_FORM'; });
+    updateSubmitBtnLabel();
 
     function populateCoursePackages(courseId) {
       const course = catalogCourses.find((c) => String(c.id) === String(courseId)) || catalogCourses[0];
@@ -1319,12 +1353,17 @@
                 courseSelErr.classList.add('hidden');
                 courseSelErr.textContent = '';
               }
+              updateSubmitBtnLabel();
             }
           });
+        }
+        if (typeof window.TGICourseCart.onChange === 'function') {
+          window.TGICourseCart.onChange(() => updateSubmitBtnLabel());
         }
         if (cartSummaryMount) {
           window.TGICourseCart.mountCheckoutCartSummary(cartSummaryMount);
         }
+        updateSubmitBtnLabel();
         return;
       }
       if (retries > 0) setTimeout(() => mountSignupCartWhenReady(retries - 1), 80);
@@ -1453,6 +1492,13 @@
       if (docNumber.replace(/[^0-9A-Za-z]/g, '').length < 7) clientErrors.doc_number = 'Valid CNIC or Bay-Form number is required.';
       if (!termsChk?.checked) clientErrors.terms_accepted = 'Please confirm identity authenticity and consent terms.';
 
+      const photoInput = regForm.querySelector('#regPhotoFile');
+      const frontInput = regForm.querySelector('#regDocFrontFile');
+      const backInput = regForm.querySelector('#regDocBackFile');
+      if (photoInput && !photoInput.files?.[0]) clientErrors.photo_file = 'Passport-size photograph is required.';
+      if (frontInput && !frontInput.files?.[0]) clientErrors.doc_front_file = `${selectedDocType === 'CNIC' ? 'CNIC Front' : 'Bay-Form'} image is required.`;
+      if (selectedDocType === 'CNIC' && backInput && !backInput.files?.[0]) clientErrors.doc_back_file = 'CNIC Back image is required.';
+
       if (refCodeVal && refValidationState.code === refCodeVal.toUpperCase() && !refValidationState.valid) {
         clientErrors.referral_code = refValidationState.message || 'Entered referral or promo code is invalid.';
       }
@@ -1474,15 +1520,6 @@
         ? window.TGICourseCart.getItems()
         : [];
 
-      if (selectedRole === 'STUDENT' && storefrontMount && cartSelections.length === 0) {
-        if (courseSelErr) {
-          courseSelErr.textContent = 'Please select at least one course using "Add to Cart" before submitting your admission.';
-          courseSelErr.classList.remove('hidden');
-        }
-        storefrontMount.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        return;
-      }
-
       const schedVal = (document.getElementById('regScheduleSelect')?.value || 'ONLINE|DAY').toUpperCase();
       let studyMode = 'ONLINE';
       let shiftSlot = 'DAY';
@@ -1496,11 +1533,9 @@
         shiftSlot = primaryCartItem.shift_slot || shiftSlot;
       }
 
-      const photoInput = regForm.querySelector('#regPhotoFile');
-      const frontInput = regForm.querySelector('#regDocFrontFile');
-      const backInput = regForm.querySelector('#regDocBackFile');
-      const chosenCourseId = Number(primaryCartItem?.course_id || courseSel?.value || 1);
-      const chosenPkgId = (primaryCartItem?.package_id || pkgSel?.value)
+      const hasSelectedCourses = selectedRole === 'STUDENT' && cartSelections.length > 0;
+      const chosenCourseId = hasSelectedCourses ? Number(primaryCartItem?.course_id || courseSel?.value || 0) : null;
+      const chosenPkgId = hasSelectedCourses && (primaryCartItem?.package_id || pkgSel?.value)
         ? Number(primaryCartItem?.package_id || pkgSel?.value)
         : null;
 
@@ -1524,11 +1559,11 @@
         confirm_password: confirmPassword,
         terms_accepted: Boolean(termsChk?.checked),
         doc_number: docNumber,
-        photo_name: photoInput?.files?.[0]?.name || 'applicant_photo.jpg',
-        front_name: frontInput?.files?.[0]?.name || 'doc_front.jpg',
-        back_name: selectedDocType === 'CNIC' ? (backInput?.files?.[0]?.name || 'doc_back.jpg') : '',
-        course_id: chosenCourseId,
-        package_id: chosenPkgId,
+        photo_name: photoInput?.files?.[0]?.name || '',
+        front_name: frontInput?.files?.[0]?.name || '',
+        back_name: selectedDocType === 'CNIC' ? (backInput?.files?.[0]?.name || '') : '',
+        course_id: chosenCourseId || undefined,
+        package_id: chosenPkgId || undefined,
         course_selections: selectedRole === 'STUDENT' ? cartSelections : undefined,
         target_package_id: targetSel?.value ? Number(targetSel.value) : undefined,
         study_mode: studyMode,
@@ -1548,29 +1583,21 @@
 
       try {
         const out = await window.TGIApi.registerAdmission(payload);
-        if (banner) {
-          banner.className = 'p-gutter-md rounded-md bg-success-container text-on-success-container flex flex-wrap items-center justify-between gap-gutter-sm';
-          banner.textContent = '';
-          const msgWrap = el('div', 'flex flex-col gap-0.5');
-          msgWrap.appendChild(el('span', 'text-body-md font-semibold', out.message));
-          banner.appendChild(msgWrap);
-          if (selectedRole === 'STUDENT') {
-            const bookedList = Array.isArray(out.data?.selected_courses) ? out.data.selected_courses : [];
-            if (bookedList.length) {
-              const summaryTxt = bookedList.map((c) => `${c.course_title} (${c.package_name})`).join(' · ');
-              msgWrap.appendChild(el('span', 'text-[12px] opacity-90', `Enrolled items: ${summaryTxt}`));
-            }
-            const checkoutBase = mobile ? '../fee-checkout-mobile/FeeCheckoutMobile.html' : '../fee-checkout/FeeCheckout.html';
-            const coUrl = `${checkoutBase}?course=${chosenCourseId}${chosenPkgId ? `&pkg=${chosenPkgId}` : ''}`;
-            const cta = el('a', 'px-3.5 py-1.5 rounded bg-light-primary text-light-on-primary font-label text-label-sm shrink-0', 'Proceed to Fee Checkout');
-            cta.href = coUrl;
-            banner.appendChild(cta);
-            if (window.TGICourseCart && typeof window.TGICourseCart.clear === 'function') {
-              window.TGICourseCart.clear();
-            }
-          }
-          banner.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (window.TGICourseCart && typeof window.TGICourseCart.clear === 'function') {
+          window.TGICourseCart.clear();
         }
+        const redirectTarget = out.data?.redirect_target || (hasSelectedCourses ? 'checkout' : 'dashboard');
+        if (redirectTarget === 'checkout' && selectedRole === 'STUDENT' && chosenCourseId) {
+          const checkoutBase = mobile ? '../fee-checkout-mobile/FeeCheckoutMobile.html' : '../fee-checkout/FeeCheckout.html';
+          const coUrl = `${checkoutBase}?course=${encodeURIComponent(chosenCourseId)}${chosenPkgId ? `&pkg=${encodeURIComponent(chosenPkgId)}` : ''}&from=signup`;
+          window.location.href = coUrl;
+          return;
+        }
+        const dashUrl = selectedRole === 'AGENT'
+          ? (mobile ? '../agent-dashboard-mobile/AgentDashboardMobile.html' : '../agent-dashboard/AgentDashboard.html')
+          : (mobile ? '../student-dashboard-mobile/StudentDashboardMobile.html' : '../student-dashboard/StudentDashboard.html');
+        window.location.href = `${dashUrl}?welcome=1`;
+        return;
       } catch (err) {
         if (err.fieldErrors && Object.keys(err.fieldErrors).length > 0) {
           applyFieldErrors(err.fieldErrors);
@@ -2369,7 +2396,17 @@
       if (heading) heading.textContent = window.TGI_I18N?.getLang() === 'ur' ? `خوش آمدید، ${p.full_name}` : `Welcome, ${p.full_name}`;
       setText('stuSidebarId', p.static_id || 'PENDING ID');
       setText('stuHeaderName', p.full_name);
-      setText('stuHeaderId', `${p.static_id || 'PENDING'} • Verified`);
+      setText('stuHeaderId', p.status === 'PENDING_REVIEW' ? 'Pending Verification' : `${p.static_id || 'PENDING'} • Verified`);
+      const stuMain = document.querySelector('main');
+      const existingStuPending = document.getElementById('stuPendingReviewBanner');
+      if (p.status === 'PENDING_REVIEW' && stuMain && !existingStuPending) {
+        const pb = el('div', 'mb-4 p-3.5 rounded-md border border-warning/40 bg-warning-container text-on-warning-container text-[13px] font-medium flex flex-wrap items-center justify-between gap-2');
+        pb.id = 'stuPendingReviewBanner';
+        pb.textContent = 'Application Submitted — Pending Admin Verification. Your Static ID and full portal actions unlock after admin approval.';
+        stuMain.prepend(pb);
+      } else if (p.status !== 'PENDING_REVIEW' && existingStuPending) {
+        existingStuPending.remove();
+      }
 
       setText('stuMetricCourses', String(enrollments.length));
       setText('stuMetricCoursesSub', enrollments[0] ? `${trPhrase(enrollments[0].course?.title || '')} (${enrollments[0].study_mode})` : trPhrase('No active batch'));
@@ -3194,7 +3231,17 @@
       if (heading) heading.textContent = `Agent Dashboard — ${p.full_name}`;
       setText('agtSidebarId', agentStaticId);
       setText('agtHeaderName', p.full_name);
-      setText('agtHeaderId', `${agentStaticId} • Active`);
+      setText('agtHeaderId', p.status === 'PENDING_REVIEW' ? 'Pending Verification' : `${agentStaticId} • Active`);
+      const agtMain = document.querySelector('main');
+      const existingAgtPending = document.getElementById('agtPendingReviewBanner');
+      if (p.status === 'PENDING_REVIEW' && agtMain && !existingAgtPending) {
+        const pb = el('div', 'mb-4 p-3.5 rounded-md border border-warning/40 bg-warning-container text-on-warning-container text-[13px] font-medium flex flex-wrap items-center justify-between gap-2');
+        pb.id = 'agtPendingReviewBanner';
+        pb.textContent = 'Application Submitted — Pending Admin Verification. Your Static ID and full portal actions unlock after admin approval.';
+        agtMain.prepend(pb);
+      } else if (p.status !== 'PENDING_REVIEW' && existingAgtPending) {
+        existingAgtPending.remove();
+      }
 
       const targetPkg = activeSub?.package;
       const terms = d.effective_terms || {};
@@ -3940,6 +3987,30 @@
         });
       }
 
+      // Dynamic Website Icon (Favicon) & Browser Tab Title
+      const siteIconUrl = String(cfg.favicon_url || cfg.logo_url || '').trim();
+      if (siteIconUrl && (/^\//.test(siteIconUrl) || /^https?:\/\//i.test(siteIconUrl))) {
+        const iconRels = ['icon', 'shortcut icon', 'apple-touch-icon'];
+        iconRels.forEach((rel) => {
+          let link = document.querySelector(`link[rel="${rel}"]`);
+          if (!link) {
+            link = document.createElement('link');
+            link.setAttribute('rel', rel);
+            document.head.appendChild(link);
+          }
+          link.setAttribute('href', siteIconUrl);
+        });
+      }
+      const brandTitle = String(cfg.brand_title || '').trim();
+      const seoTitle = String(cfg.seo_meta_title || '').trim();
+      const pathLower = String(window.location.pathname || '').toLowerCase();
+      const isHomePage = pathLower === '/' || pathLower.includes('/home/home.html') || pathLower.includes('/home-mobile/homemobile.html');
+      if (isHomePage && (seoTitle || brandTitle)) {
+        document.title = seoTitle || brandTitle;
+      } else if (brandTitle && brandTitle !== 'The Grapes Institute' && document.title.includes('The Grapes Institute')) {
+        document.title = document.title.replace(/The Grapes Institute/g, brandTitle);
+      }
+
       // Social Media & YouTube Links
       const socialLinks = [
         ['YouTube', cfg.social_youtube],
@@ -4218,6 +4289,8 @@
       updatePreviewImage('editCourseThumbPreview', course.thumbnail_url || '');
       setVal('editCourseFeatureVideoUrl', course.feature_video_url || '');
       setVal('editCoursePolicyVideoUrl', course.policy_video_url || '');
+      setVal('editCourseJoinVideoUrl', course.how_to_join_video_url || '');
+      setVal('editCourseBenefitsVideoUrl', course.benefits_toc_video_url || '');
       setVal('editCourseRating', course.rating);
       setChk('editCourseShowStars', course.show_stars);
       setChk('flagOnlineDay', course.online_day);
@@ -4361,6 +4434,28 @@
       setVal('admProfPhone', adm.phone || '');
       setVal('admProfBio', adm.short_bio || '');
       setVal('admProfDpUrl', adm.dp_url || '');
+      // Clear password fields on load to prevent browser autofill accidental changes
+      setVal('admProfCurPass', '');
+      setVal('admProfNewPass', '');
+      setVal('admProfConfirmPass', '');
+      const passBadge = document.getElementById('admProfPassSourceBadge');
+      if (passBadge && window.TGIApi?.adminGetProfile) {
+        window.TGIApi.adminGetProfile().then((profRes) => {
+          const src = profRes?.data?.password_source || '';
+          if (src === 'DASHBOARD') {
+            passBadge.textContent = 'Using Dashboard Password';
+            passBadge.className = 'px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-800';
+          } else if (src === 'ENV_PASSCODE') {
+            passBadge.textContent = 'Using Host Passcode (can override below)';
+            passBadge.className = 'px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-800';
+          } else {
+            passBadge.textContent = 'Using Database Password';
+            passBadge.className = 'px-2.5 py-1 rounded-full bg-light-surface-container-low border border-light-outline-variant text-[11px] font-semibold text-light-on-surface-variant';
+          }
+        }).catch(() => {
+          passBadge.textContent = 'Ready to update';
+        });
+      }
 
       const cfg = data.site_config || {};
       setChk('cmsTopbarEnabled', cfg.topbar_enabled);
@@ -4375,6 +4470,10 @@
       setVal('cmsTopbarNoticeUrl', cfg.topbar_notice_url || '');
       setVal('cmsBrandTitle', cfg.brand_title);
       setVal('cmsBrandSubtitle', cfg.brand_subtitle);
+      setVal('cmsBrandTitleTop', cfg.brand_title || '');
+      setVal('cmsBrandSubtitleTop', cfg.brand_subtitle || '');
+      setVal('cmsSeoTitleTop', cfg.seo_meta_title || '');
+      setVal('cmsFaviconUrl', cfg.favicon_url || '');
       setVal('cmsLogoUrl', cfg.logo_url || '');
       const logoPrev = document.getElementById('cmsLogoPreview');
       if (logoPrev) {
@@ -4384,6 +4483,9 @@
         } else {
           logoPrev.classList.add('hidden');
         }
+      }
+      if (typeof window.__tgiSyncIconTitlePreview === 'function') {
+        window.__tgiSyncIconTitlePreview(cfg.favicon_url || '', cfg.logo_url || '', cfg.seo_meta_title || '', cfg.brand_title || '');
       }
       setVal('cmsHeroBadge', cfg.hero_badge);
       setVal('cmsAdmissionsBadge', cfg.admissions_badge_text);
@@ -5896,11 +5998,135 @@
       } catch (err) { adminToast(err.message, true); }
     });
 
-    // Save SEO, Logo, Custom CSS, Head Meta, Social & Ad Placements
+    // Save SEO, Logo, Favicon, Custom CSS, Head Meta, Social & Ad Placements
+    function syncIconTitlePreview(favUrl, logoUrl, seoTitle, brandTitle) {
+      const iconToShow = String(favUrl || '').trim() || String(logoUrl || '').trim();
+      const safeIcon = iconToShow && (/^\//.test(iconToShow) || /^https?:\/\//i.test(iconToShow)) ? iconToShow : '';
+      const favPrev = document.getElementById('cmsFaviconPreview');
+      const tabIcon = document.getElementById('cmsTabPreviewIcon');
+      const tabFallback = document.getElementById('cmsTabPreviewFallback');
+      const tabTitle = document.getElementById('cmsTabPreviewTitle');
+      if (favPrev) {
+        if (safeIcon) {
+          favPrev.src = safeIcon;
+          favPrev.classList.remove('hidden');
+        } else {
+          favPrev.classList.add('hidden');
+        }
+      }
+      if (tabIcon && tabFallback) {
+        if (safeIcon) {
+          tabIcon.src = safeIcon;
+          tabIcon.classList.remove('hidden');
+          tabFallback.classList.add('hidden');
+        } else {
+          tabIcon.classList.add('hidden');
+          tabFallback.classList.remove('hidden');
+        }
+      }
+      if (tabTitle) {
+        tabTitle.textContent = String(seoTitle || brandTitle || 'The Grapes Institute').trim() || 'The Grapes Institute';
+      }
+    }
+    window.__tgiSyncIconTitlePreview = syncIconTitlePreview;
+
+    function showInlineBoxMsg(id, msg, isErr) {
+      const box = document.getElementById(id);
+      if (!box) return;
+      if (!msg) {
+        box.textContent = '';
+        box.classList.add('hidden');
+        return;
+      }
+      box.textContent = msg;
+      box.classList.remove('hidden');
+      if (id === 'admProfStatusMsg') {
+        box.className = isErr
+          ? 'px-3.5 py-2.5 rounded-md border border-red-200 bg-red-50 text-red-800 text-body-md font-medium'
+          : 'px-3.5 py-2.5 rounded-md border border-emerald-200 bg-emerald-50 text-emerald-800 text-body-md font-medium';
+      } else {
+        box.className = isErr ? 'text-body-md font-medium text-red-700' : 'text-body-md font-medium text-emerald-700';
+      }
+    }
+
+    ['cmsBrandTitleTop', 'cmsSeoTitleTop', 'cmsFaviconUrl'].forEach((id) => {
+      document.getElementById(id)?.addEventListener('input', () => {
+        syncIconTitlePreview(
+          getVal('cmsFaviconUrl'),
+          getVal('cmsLogoUrl'),
+          getVal('cmsSeoTitleTop'),
+          getVal('cmsBrandTitleTop')
+        );
+      });
+    });
+
+    async function saveSiteIconAndTitle() {
+      const brandTitle = getVal('cmsBrandTitleTop').trim();
+      const brandSub = getVal('cmsBrandSubtitleTop').trim();
+      const seoTitle = getVal('cmsSeoTitleTop').trim();
+      const favUrl = getVal('cmsFaviconUrl').trim();
+      try {
+        showInlineBoxMsg('cmsIconTitleMsg', 'Saving website icon & title...', false);
+        const out = await window.TGIApi.adminUpdateSiteConfig({
+          brand_title: brandTitle || state?.site_config?.brand_title || 'The Grapes Institute',
+          brand_subtitle: brandSub || state?.site_config?.brand_subtitle || '',
+          seo_meta_title: seoTitle,
+          favicon_url: favUrl
+        });
+        setVal('cmsBrandTitle', brandTitle || state?.site_config?.brand_title || '');
+        setVal('cmsBrandSubtitle', brandSub || state?.site_config?.brand_subtitle || '');
+        setVal('cmsSeoTitle', seoTitle);
+        syncIconTitlePreview(favUrl, getVal('cmsLogoUrl'), seoTitle, brandTitle);
+        if (favUrl && (/^\//.test(favUrl) || /^https?:\/\//i.test(favUrl))) {
+          ['icon', 'shortcut icon', 'apple-touch-icon'].forEach((rel) => {
+            let link = document.querySelector(`link[rel="${rel}"]`);
+            if (!link) {
+              link = document.createElement('link');
+              link.setAttribute('rel', rel);
+              document.head.appendChild(link);
+            }
+            link.setAttribute('href', favUrl);
+          });
+        }
+        showInlineBoxMsg('cmsIconTitleMsg', 'Saved! Icon and title are now live across the website.', false);
+        adminToast(out.message || 'Website icon & title updated.');
+        await loadOverview();
+      } catch (err) {
+        showInlineBoxMsg('cmsIconTitleMsg', err.message || 'Failed to save icon & title.', true);
+        adminToast(err.message, true);
+      }
+    }
+
+    document.getElementById('saveSiteIconTitleBtn')?.addEventListener('click', saveSiteIconAndTitle);
+
+    document.getElementById('uploadFaviconBtn')?.addEventListener('click', async () => {
+      const file = document.getElementById('cmsFaviconFile')?.files?.[0];
+      if (!file) {
+        showInlineBoxMsg('cmsIconTitleMsg', 'Select an icon file (.ico, .png, .jpg, or .webp) first.', true);
+        return adminToast('Please select an icon image file (.ico/.png/.jpg/.webp) first.', true);
+      }
+      try {
+        showInlineBoxMsg('cmsIconTitleMsg', 'Uploading icon...', false);
+        const b64 = await readFileAsBase64(file);
+        const up = await window.TGIApi.adminUploadFile(file.name, b64);
+        setVal('cmsFaviconUrl', up.data.file_url);
+        await saveSiteIconAndTitle();
+      } catch (err) {
+        showInlineBoxMsg('cmsIconTitleMsg', err.message || 'Icon upload failed.', true);
+        adminToast(err.message, true);
+      }
+    });
+
+    document.getElementById('clearFaviconBtn')?.addEventListener('click', async () => {
+      setVal('cmsFaviconUrl', '');
+      await saveSiteIconAndTitle();
+    });
+
     async function saveAdvancedSiteConfig() {
       try {
         const out = await window.TGIApi.adminUpdateSiteConfig({
           logo_url: getVal('cmsLogoUrl'),
+          favicon_url: getVal('cmsFaviconUrl'),
           seo_meta_title: getVal('cmsSeoTitle'),
           seo_meta_description: getVal('cmsSeoDesc'),
           seo_meta_keywords: getVal('cmsSeoKeywords'),
@@ -5969,22 +6195,62 @@
       } catch (err) { adminToast(err.message, true); }
     });
 
+    document.getElementById('admProfShowPassChk')?.addEventListener('change', (e) => {
+      const t = e.target.checked ? 'text' : 'password';
+      ['admProfCurPass', 'admProfNewPass', 'admProfConfirmPass'].forEach((id) => {
+        const input = document.getElementById(id);
+        if (input) input.type = t;
+      });
+    });
+
     document.getElementById('saveAdminProfileBtn')?.addEventListener('click', async () => {
+      const curPass = getVal('admProfCurPass');
+      const newPass = getVal('admProfNewPass');
+      const confPass = getVal('admProfConfirmPass');
+      if (newPass) {
+        if (newPass.length < 6) {
+          showInlineBoxMsg('admProfStatusMsg', 'New password must be at least 6 characters long.', true);
+          return adminToast('New password must be at least 6 characters long.', true);
+        }
+        if (confPass !== newPass) {
+          showInlineBoxMsg('admProfStatusMsg', 'New password and confirmation password do not match.', true);
+          return adminToast('New password and confirmation password do not match.', true);
+        }
+        if (!curPass) {
+          showInlineBoxMsg('admProfStatusMsg', 'Enter your current dashboard password or host passcode to change your password.', true);
+          return adminToast('Enter your current password to change your password.', true);
+        }
+      }
       try {
-        const out = await window.TGIApi.adminUpdateProfile({
+        showInlineBoxMsg('admProfStatusMsg', 'Saving admin profile...', false);
+        const payload = {
           full_name: getVal('admProfName'),
           email: getVal('admProfEmail'),
           phone: getVal('admProfPhone'),
           short_bio: getVal('admProfBio'),
-          dp_url: getVal('admProfDpUrl'),
-          current_password: getVal('admProfCurPass'),
-          new_password: getVal('admProfNewPass')
-        });
+          dp_url: getVal('admProfDpUrl')
+        };
+        if (newPass) {
+          payload.current_password = curPass;
+          payload.new_password = newPass;
+          payload.confirm_password = confPass;
+        }
+        const out = await window.TGIApi.adminUpdateProfile(payload);
         setVal('admProfCurPass', '');
         setVal('admProfNewPass', '');
+        setVal('admProfConfirmPass', '');
+        const passBadge = document.getElementById('admProfPassSourceBadge');
+        if (passBadge && out?.data?.password_source === 'DASHBOARD') {
+          passBadge.textContent = 'Using Dashboard Password';
+          passBadge.className = 'px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-800';
+        }
+        showInlineBoxMsg('admProfStatusMsg', out.message || 'Admin profile updated.', false);
         adminToast(out.message);
         await loadOverview();
-      } catch (err) { adminToast(err.message, true); }
+      } catch (err) {
+        showInlineBoxMsg('admProfStatusMsg', err.message || 'Failed to update admin profile.', true);
+        adminToast(err.message, true);
+      }
     });
 
     document.getElementById('uploadPublishMediaForm')?.addEventListener('submit', async (e) => {
@@ -6134,32 +6400,34 @@
 
     wireAdminVideoUpload('uploadNewCourseFeatureVideoBtn', 'newCourseFeatureVideoFile', 'newCourseFeatureVideoUrl', 'Course Feature Video uploaded.');
     wireAdminVideoUpload('uploadNewCoursePolicyVideoBtn', 'newCoursePolicyVideoFile', 'newCoursePolicyVideoUrl', 'Course Policy Video uploaded.');
+    wireAdminVideoUpload('uploadNewCourseJoinVideoBtn', 'newCourseJoinVideoFile', 'newCourseJoinVideoUrl', 'How to Join Video uploaded.');
+    wireAdminVideoUpload('uploadNewCourseBenefitsVideoBtn', 'newCourseBenefitsVideoFile', 'newCourseBenefitsVideoUrl', 'Benefits & TOC Video uploaded.');
     wireAdminVideoUpload('uploadCourseFeatureVideoBtn', 'editCourseFeatureVideoFile', 'editCourseFeatureVideoUrl', 'Feature Video uploaded. Click "Save Course & All Tiers" to publish.');
     wireAdminVideoUpload('uploadCoursePolicyVideoBtn', 'editCoursePolicyVideoFile', 'editCoursePolicyVideoUrl', 'Policy Video uploaded. Click "Save Course & All Tiers" to publish.');
+    wireAdminVideoUpload('uploadCourseJoinVideoBtn', 'editCourseJoinVideoFile', 'editCourseJoinVideoUrl', 'How to Join Video uploaded. Click "Save Course & All Tiers" to publish.');
+    wireAdminVideoUpload('uploadCourseBenefitsVideoBtn', 'editCourseBenefitsVideoFile', 'editCourseBenefitsVideoUrl', 'Benefits & TOC Video uploaded. Click "Save Course & All Tiers" to publish.');
 
     document.getElementById('clearCourseFeatureVideoBtn')?.addEventListener('click', () => setVal('editCourseFeatureVideoUrl', ''));
     document.getElementById('clearCoursePolicyVideoBtn')?.addEventListener('click', () => setVal('editCoursePolicyVideoUrl', ''));
+    document.getElementById('clearCourseJoinVideoBtn')?.addEventListener('click', () => setVal('editCourseJoinVideoUrl', ''));
+    document.getElementById('clearCourseBenefitsVideoBtn')?.addEventListener('click', () => setVal('editCourseBenefitsVideoUrl', ''));
 
-    document.getElementById('previewCourseFeatureVideoBtn')?.addEventListener('click', () => {
+    function previewAdminCourseVideo(kind) {
       const course = state?.courses?.find((c) => c.id === Number(getVal('adminCourseSelect'))) || { id: 0, title: getVal('editCourseTitle') || 'Course' };
       if (window.TGICourseVideo) {
         window.TGICourseVideo.openCourseVideoModal({
           ...course,
           feature_video_url: getVal('editCourseFeatureVideoUrl').trim(),
-          policy_video_url: getVal('editCoursePolicyVideoUrl').trim()
-        }, 'feature');
+          policy_video_url: getVal('editCoursePolicyVideoUrl').trim(),
+          how_to_join_video_url: getVal('editCourseJoinVideoUrl').trim(),
+          benefits_toc_video_url: getVal('editCourseBenefitsVideoUrl').trim()
+        }, kind);
       }
-    });
-    document.getElementById('previewCoursePolicyVideoBtn')?.addEventListener('click', () => {
-      const course = state?.courses?.find((c) => c.id === Number(getVal('adminCourseSelect'))) || { id: 0, title: getVal('editCourseTitle') || 'Course' };
-      if (window.TGICourseVideo) {
-        window.TGICourseVideo.openCourseVideoModal({
-          ...course,
-          feature_video_url: getVal('editCourseFeatureVideoUrl').trim(),
-          policy_video_url: getVal('editCoursePolicyVideoUrl').trim()
-        }, 'policy');
-      }
-    });
+    }
+    document.getElementById('previewCourseFeatureVideoBtn')?.addEventListener('click', () => previewAdminCourseVideo('feature'));
+    document.getElementById('previewCoursePolicyVideoBtn')?.addEventListener('click', () => previewAdminCourseVideo('policy'));
+    document.getElementById('previewCourseJoinVideoBtn')?.addEventListener('click', () => previewAdminCourseVideo('join'));
+    document.getElementById('previewCourseBenefitsVideoBtn')?.addEventListener('click', () => previewAdminCourseVideo('benefits'));
 
     document.getElementById('createCourseForm')?.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -6173,7 +6441,9 @@
           benefits: getVal('newCourseBenefits'),
           thumbnail_url: getVal('newCourseThumbUrl').trim(),
           feature_video_url: getVal('newCourseFeatureVideoUrl').trim(),
-          policy_video_url: getVal('newCoursePolicyVideoUrl').trim()
+          policy_video_url: getVal('newCoursePolicyVideoUrl').trim(),
+          how_to_join_video_url: getVal('newCourseJoinVideoUrl').trim(),
+          benefits_toc_video_url: getVal('newCourseBenefitsVideoUrl').trim()
         });
         document.getElementById('createCourseForm').reset();
         updatePreviewImage('newCourseThumbPreview', '');
@@ -6219,6 +6489,8 @@
           thumbnail_url: getVal('editCourseThumbUrl').trim(),
           feature_video_url: getVal('editCourseFeatureVideoUrl').trim(),
           policy_video_url: getVal('editCoursePolicyVideoUrl').trim(),
+          how_to_join_video_url: getVal('editCourseJoinVideoUrl').trim(),
+          benefits_toc_video_url: getVal('editCourseBenefitsVideoUrl').trim(),
           rating: getVal('editCourseRating'),
           show_stars: getChk('editCourseShowStars'),
           online_day: document.getElementById('flagOnlineDay') ? getChk('flagOnlineDay') : true,

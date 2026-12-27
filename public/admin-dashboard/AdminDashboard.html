@@ -351,6 +351,49 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       <!-- PANEL 2: APPEARANCE, TOP ADDRESS/CONTACT BAR & FULL SITE EDITOR   -->
       <!-- ══════════════════════════════════════════════════════════════════ -->
       <section id="admin-panel-customize" class="admin-panel hidden flex-col gap-5">
+        <!-- Website Icon (Favicon) & Title Manager -->
+        <div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-5 flex flex-col gap-4">
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-light-outline-variant pb-3">
+            <div>
+              <h2 class="font-title text-title-lg text-light-on-surface">Website Icon (Favicon) &amp; Title</h2>
+              <p class="text-body-md text-light-on-surface-variant">Change your browser tab icon, website title, and tagline live across every page of your website.</p>
+            </div>
+            <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-t-md bg-light-surface-container-low border border-light-outline-variant text-[12px] max-w-[300px]">
+              <img id="cmsTabPreviewIcon" src="" alt="Tab icon preview" class="hidden w-4 h-4 rounded-sm object-cover shrink-0">
+              <span id="cmsTabPreviewFallback" class="material-symbols-outlined text-[16px] text-light-primary shrink-0" aria-hidden="true">language</span>
+              <span id="cmsTabPreviewTitle" class="font-medium text-light-on-surface truncate">The Grapes Institute</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <label class="flex flex-col gap-1">
+              <span class="font-label text-label-sm">Website Brand Title</span>
+              <input id="cmsBrandTitleTop" type="text" placeholder="The Grapes Institute" class="px-3 py-2 rounded border border-light-outline-variant text-body-md">
+            </label>
+            <label class="flex flex-col gap-1">
+              <span class="font-label text-label-sm">Browser Tab / SEO Title</span>
+              <input id="cmsSeoTitleTop" type="text" placeholder="The Grapes Institute — Global IT Academy" class="px-3 py-2 rounded border border-light-outline-variant text-body-md">
+            </label>
+            <label class="flex flex-col gap-1">
+              <span class="font-label text-label-sm">Website Subtitle / Tagline</span>
+              <input id="cmsBrandSubtitleTop" type="text" placeholder="Global IT &amp; E-Commerce Academy" class="px-3 py-2 rounded border border-light-outline-variant text-body-md">
+            </label>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-3 p-3 rounded bg-light-surface-container-low border border-light-outline-variant">
+            <img id="cmsFaviconPreview" src="" alt="Website icon preview" class="hidden w-10 h-10 rounded border border-light-outline-variant bg-white object-contain p-0.5">
+            <input id="cmsFaviconFile" type="file" accept=".ico,image/x-icon,image/png,image/jpeg,image/webp" class="text-[13px]">
+            <button id="uploadFaviconBtn" type="button" class="px-3.5 py-2 rounded bg-light-secondary text-white font-label text-label-sm">Upload Icon</button>
+            <input id="cmsFaviconUrl" type="text" placeholder="Website Icon URL (/uploads/... or https://...)" class="flex-1 min-w-[200px] px-3 py-2 rounded bg-white border border-light-outline-variant text-[13px]">
+            <button id="clearFaviconBtn" type="button" class="px-3 py-2 rounded border border-light-outline-variant bg-white text-light-on-surface-variant font-label text-label-sm hover:text-light-error">Reset Icon</button>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <span id="cmsIconTitleMsg" class="hidden text-body-md font-medium"></span>
+            <button id="saveSiteIconTitleBtn" type="button" class="px-5 py-2.5 rounded bg-light-primary text-white font-label text-label-lg hover:bg-light-primary-container">Save Website Icon &amp; Title</button>
+          </div>
+        </div>
+
         <div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-5 flex flex-col gap-4">
           <div class="flex flex-wrap items-center justify-between gap-3 border-b border-light-outline-variant pb-3">
             <div>
@@ -709,6 +752,22 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
               </div>
               <input id="newCoursePolicyVideoUrl" type="text" placeholder="/uploads/policies.mp4 or https://youtube.com/..." class="px-3 py-2 rounded bg-white border border-light-outline-variant text-[13px]">
             </div>
+            <div class="p-3 rounded bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-2">
+              <span class="font-label text-label-sm text-light-on-surface">How to Join Helping Video (optional — hidden if empty)</span>
+              <div class="flex flex-wrap items-center gap-2">
+                <input id="newCourseJoinVideoFile" type="file" accept="video/mp4,video/webm" class="text-[12px] flex-1 min-w-[160px]">
+                <button id="uploadNewCourseJoinVideoBtn" type="button" class="px-3 py-1.5 rounded bg-light-primary text-white font-label text-label-sm whitespace-nowrap">Upload Video</button>
+              </div>
+              <input id="newCourseJoinVideoUrl" type="text" placeholder="/uploads/how_to_join.mp4 or https://youtube.com/..." class="px-3 py-2 rounded bg-white border border-light-outline-variant text-[13px]">
+            </div>
+            <div class="p-3 rounded bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-2">
+              <span class="font-label text-label-sm text-light-on-surface">Benefits &amp; Table of Contents Video (optional — hidden if empty)</span>
+              <div class="flex flex-wrap items-center gap-2">
+                <input id="newCourseBenefitsVideoFile" type="file" accept="video/mp4,video/webm" class="text-[12px] flex-1 min-w-[160px]">
+                <button id="uploadNewCourseBenefitsVideoBtn" type="button" class="px-3 py-1.5 rounded bg-light-secondary text-white font-label text-label-sm whitespace-nowrap">Upload Video</button>
+              </div>
+              <input id="newCourseBenefitsVideoUrl" type="text" placeholder="/uploads/benefits_toc.mp4 or https://youtube.com/..." class="px-3 py-2 rounded bg-white border border-light-outline-variant text-[13px]">
+            </div>
           </div>
         </form>
 
@@ -804,6 +863,34 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
               <div class="flex items-center gap-2">
                 <input id="editCoursePolicyVideoUrl" type="text" placeholder="/uploads/course_policy.mp4 or https://..." class="flex-1 px-3 py-2 rounded bg-white border border-light-outline-variant text-[13px]">
                 <button id="clearCoursePolicyVideoBtn" type="button" class="px-3 py-2 rounded border border-light-outline-variant bg-white text-light-on-surface-variant font-label text-label-sm">Clear</button>
+              </div>
+            </div>
+            <div class="p-3.5 rounded bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-label text-label-sm text-light-on-surface">How to Join Helping Video (beside View Packages)</span>
+                <button id="previewCourseJoinVideoBtn" type="button" class="px-2.5 py-1 rounded bg-light-primary text-white font-label text-[11px] whitespace-nowrap">Play Preview</button>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <input id="editCourseJoinVideoFile" type="file" accept="video/mp4,video/webm" class="text-[12px] flex-1 min-w-[160px]">
+                <button id="uploadCourseJoinVideoBtn" type="button" class="px-3 py-1.5 rounded bg-light-primary text-white font-label text-label-sm whitespace-nowrap">Upload Video</button>
+              </div>
+              <div class="flex items-center gap-2">
+                <input id="editCourseJoinVideoUrl" type="text" placeholder="/uploads/how_to_join.mp4 or https://youtube.com/..." class="flex-1 px-3 py-2 rounded bg-white border border-light-outline-variant text-[13px]">
+                <button id="clearCourseJoinVideoBtn" type="button" class="px-3 py-2 rounded border border-light-outline-variant bg-white text-light-on-surface-variant font-label text-label-sm">Clear</button>
+              </div>
+            </div>
+            <div class="p-3.5 rounded bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-label text-label-sm text-light-on-surface">Benefits &amp; Table of Contents Video</span>
+                <button id="previewCourseBenefitsVideoBtn" type="button" class="px-2.5 py-1 rounded bg-light-secondary text-white font-label text-[11px] whitespace-nowrap">Play Preview</button>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <input id="editCourseBenefitsVideoFile" type="file" accept="video/mp4,video/webm" class="text-[12px] flex-1 min-w-[160px]">
+                <button id="uploadCourseBenefitsVideoBtn" type="button" class="px-3 py-1.5 rounded bg-light-secondary text-white font-label text-label-sm whitespace-nowrap">Upload Video</button>
+              </div>
+              <div class="flex items-center gap-2">
+                <input id="editCourseBenefitsVideoUrl" type="text" placeholder="/uploads/benefits_toc.mp4 or https://youtube.com/..." class="flex-1 px-3 py-2 rounded bg-white border border-light-outline-variant text-[13px]">
+                <button id="clearCourseBenefitsVideoBtn" type="button" class="px-3 py-2 rounded border border-light-outline-variant bg-white text-light-on-surface-variant font-label text-label-sm">Clear</button>
               </div>
             </div>
           </div>
@@ -1559,22 +1646,43 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       <!-- PANEL 16: ADMIN PROFILE, DP, BIO & PASSWORD                        -->
       <!-- ══════════════════════════════════════════════════════════════════ -->
       <section id="admin-panel-profile" class="admin-panel hidden flex-col gap-4 bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-5">
-        <h2 class="font-title text-title-lg text-light-on-surface">Admin Profile, Display Picture &amp; Password</h2>
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-light-outline-variant pb-3">
+          <div>
+            <h2 class="font-title text-title-lg text-light-on-surface">Admin Profile, Email &amp; Password</h2>
+            <p class="text-body-md text-light-on-surface-variant">Update your admin login email, display picture, contact details, and password directly from this dashboard.</p>
+          </div>
+          <span id="admProfPassSourceBadge" class="px-2.5 py-1 rounded-full bg-light-surface-container-low border border-light-outline-variant text-[11px] font-semibold text-light-on-surface-variant">Checking status...</span>
+        </div>
+        <div id="admProfStatusMsg" class="hidden px-3.5 py-2.5 rounded-md border text-body-md font-medium"></div>
         <div class="flex flex-wrap items-center gap-3 p-3 rounded bg-light-surface-container-low border border-light-outline-variant">
           <input id="admProfDpFile" type="file" accept="image/png,image/jpeg,image/webp" class="text-[13px]">
           <button id="uploadAdminDpBtn" type="button" class="px-3.5 py-2 rounded bg-light-secondary text-white font-label text-label-sm">Upload DP</button>
           <input id="admProfDpUrl" type="text" placeholder="DP Image URL" class="flex-1 min-w-[200px] px-3 py-2 rounded bg-white border border-light-outline-variant text-[13px]">
         </div>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <label class="flex flex-col gap-1"><span class="font-label text-label-sm">Admin Full Name</span><input id="admProfName" type="text" class="px-3 py-2 rounded border border-light-outline-variant text-body-md"></label>
-          <label class="flex flex-col gap-1"><span class="font-label text-label-sm">Admin Email</span><input id="admProfEmail" type="email" class="px-3 py-2 rounded border border-light-outline-variant text-body-md"></label>
-          <label class="flex flex-col gap-1"><span class="font-label text-label-sm">Contact Phone</span><input id="admProfPhone" type="text" class="px-3 py-2 rounded border border-light-outline-variant text-body-md"></label>
+          <label class="flex flex-col gap-1"><span class="font-label text-label-sm">Admin Full Name</span><input id="admProfName" type="text" autocomplete="name" class="px-3 py-2 rounded border border-light-outline-variant text-body-md"></label>
+          <label class="flex flex-col gap-1"><span class="font-label text-label-sm">Admin Login Email</span><input id="admProfEmail" type="email" autocomplete="email" class="px-3 py-2 rounded border border-light-outline-variant text-body-md"></label>
+          <label class="flex flex-col gap-1"><span class="font-label text-label-sm">Contact Phone</span><input id="admProfPhone" type="text" autocomplete="tel" class="px-3 py-2 rounded border border-light-outline-variant text-body-md"></label>
           <label class="flex flex-col gap-1"><span class="font-label text-label-sm">Sidebar Short Bio</span><input id="admProfBio" type="text" class="px-3 py-2 rounded border border-light-outline-variant text-body-md"></label>
-          <label class="flex flex-col gap-1"><span class="font-label text-label-sm">Current Password (only to change password)</span><input id="admProfCurPass" type="password" class="px-3 py-2 rounded border border-light-outline-variant text-body-md"></label>
-          <label class="flex flex-col gap-1"><span class="font-label text-label-sm">New Password (min 6 chars)</span><input id="admProfNewPass" type="password" class="px-3 py-2 rounded border border-light-outline-variant text-body-md"></label>
         </div>
-        <div>
-          <button id="saveAdminProfileBtn" type="button" class="px-5 py-2.5 rounded bg-light-primary text-white font-label text-label-lg">Save Admin Profile</button>
+        <div class="p-4 rounded-md bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-title text-[14px] font-semibold text-light-on-surface">Change Admin Password (Optional)</span>
+            <label class="inline-flex items-center gap-1.5 text-[12px] text-light-on-surface-variant cursor-pointer">
+              <input id="admProfShowPassChk" type="checkbox" class="rounded border-light-outline-variant text-light-primary">
+              <span>Show passwords</span>
+            </label>
+          </div>
+          <p class="text-[12px] text-light-on-surface-variant">Leave these blank if you only want to update your name, email, phone, or photo. To change your password, enter your current password (or host passcode) and your new password below.</p>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <label class="flex flex-col gap-1"><span class="font-label text-label-sm">Current Password</span><input id="admProfCurPass" type="password" autocomplete="current-password" placeholder="Leave blank if unchanged" class="px-3 py-2 rounded bg-white border border-light-outline-variant text-body-md"></label>
+            <label class="flex flex-col gap-1"><span class="font-label text-label-sm">New Password (min 6 chars)</span><input id="admProfNewPass" type="password" autocomplete="new-password" placeholder="New password" class="px-3 py-2 rounded bg-white border border-light-outline-variant text-body-md"></label>
+            <label class="flex flex-col gap-1"><span class="font-label text-label-sm">Confirm New Password</span><input id="admProfConfirmPass" type="password" autocomplete="new-password" placeholder="Repeat new password" class="px-3 py-2 rounded bg-white border border-light-outline-variant text-body-md"></label>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <button id="saveAdminProfileBtn" type="button" class="px-5 py-2.5 rounded bg-light-primary text-white font-label text-label-lg">Save Admin Profile &amp; Credentials</button>
+          <span class="text-[12px] text-light-on-surface-variant">Need to reset Website Icon or Title? Open <strong>Brand, Logo &amp; Topbar</strong> in the sidebar.</span>
         </div>
       </section>
 

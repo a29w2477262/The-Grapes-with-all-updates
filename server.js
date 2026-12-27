@@ -285,11 +285,35 @@ app.get('/*.html', (req, res, next) => {
     globalInjections.push(`<style id="tgi-custom-css">\n${safeCss}\n</style>`);
   }
 
+  // Dynamic Website Icon (Favicon) across ALL HTML pages
+  const siteIconUrl = String(cfg.favicon_url || cfg.logo_url || '').trim();
+  if (siteIconUrl && (/^https?:\/\//i.test(siteIconUrl) || (siteIconUrl.startsWith('/') && !siteIconUrl.startsWith('//')))) {
+    html = html.replace(/<link[^>]+rel=["'](?:shortcut\s+)?(?:icon|apple-touch-icon)["'][^>]*>/gi, '');
+    const iconExt = path.extname(siteIconUrl.split('?')[0]).toLowerCase();
+    const iconType = iconExt === '.ico' ? 'image/x-icon' : iconExt === '.webp' ? 'image/webp' : (iconExt === '.jpg' || iconExt === '.jpeg') ? 'image/jpeg' : 'image/png';
+    globalInjections.push(`<link rel="icon" type="${iconType}" href="${escapeXml(siteIconUrl)}" />`);
+    globalInjections.push(`<link rel="shortcut icon" href="${escapeXml(siteIconUrl)}" />`);
+    globalInjections.push(`<link rel="apple-touch-icon" href="${escapeXml(siteIconUrl)}" />`);
+  }
+
+  // Dynamic Website Title across ALL HTML pages
+  if (req.path === '/home/Home.html' || req.path === '/home-mobile/HomeMobile.html') {
+    const homeTitle = String(cfg.seo_meta_title || cfg.brand_title || '').trim();
+    if (homeTitle) {
+      html = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeXml(homeTitle)}</title>`);
+    }
+  } else if (cfg.brand_title && String(cfg.brand_title).trim() !== 'The Grapes Institute') {
+    const customBrand = escapeXml(String(cfg.brand_title).trim());
+    html = html.replace(/<title>([\s\S]*?)<\/title>/i, (_m, inner) => {
+      const updated = inner.includes('The Grapes Institute')
+        ? inner.replace(/The Grapes Institute/g, customBrand)
+        : `${inner.trim()} — ${customBrand}`;
+      return `<title>${updated}</title>`;
+    });
+  }
+
   if (PUBLIC_EDITORIAL_HTML.has(req.path)) {
     const injections = [...globalInjections];
-    if ((req.path === '/home/Home.html' || req.path === '/home-mobile/HomeMobile.html') && cfg.seo_meta_title) {
-      html = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeXml(cfg.seo_meta_title)}</title>`);
-    }
     if (cfg.seo_meta_keywords) {
       injections.push(`<meta name="keywords" content="${escapeXml(cfg.seo_meta_keywords)}" />`);
     }
@@ -387,6 +411,18 @@ app.get('/*.html', (req, res, next) => {
   }
   if (isAdminPage && !html.includes('tgi-admin-menu-badges.js')) {
     scriptTags.push('<script src="/assets/js/tgi-admin-menu-badges.js" defer></script>');
+  }
+  if (isAdminPage && !html.includes('tgi-admin-users-crud.js')) {
+    scriptTags.push('<script src="/assets/js/tgi-admin-users-crud.js" defer></script>');
+  }
+  if (isAdminPage && !html.includes('tgi-admin-course-catalog.js')) {
+    scriptTags.push('<script src="/assets/js/tgi-admin-course-catalog.js" defer></script>');
+  }
+  if (isAdminPage && !html.includes('tgi-admin-coupons.js')) {
+    scriptTags.push('<script src="/assets/js/tgi-admin-coupons.js" defer></script>');
+  }
+  if (!isAdminPage && !html.includes('tgi-coupon-widget.js') && (req.path.includes('Home') || req.path.includes('AdmissionsRegistration') || req.path.includes('FeeCheckout') || req.path.includes('student-dashboard') || req.path.includes('agent-dashboard'))) {
+    scriptTags.push('<script src="/assets/js/tgi-coupon-widget.js" defer></script>');
   }
   if (scriptTags.length > 0 && html.includes('</body>')) {
     html = html.replace('</body>', `  ${scriptTags.join('\n  ')}\n</body>`);

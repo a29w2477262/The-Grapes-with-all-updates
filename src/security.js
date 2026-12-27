@@ -325,6 +325,7 @@ export const UPLOAD_MIME_BY_EXT = {
   '.png': { mime: 'image/png', type: 'PHOTO', inline: true },
   '.webp': { mime: 'image/webp', type: 'PHOTO', inline: true },
   '.gif': { mime: 'image/gif', type: 'PHOTO', inline: true },
+  '.ico': { mime: 'image/x-icon', type: 'PHOTO', inline: true },
   '.pdf': { mime: 'application/pdf', type: 'PDF', inline: true },
   '.txt': { mime: 'text/plain; charset=utf-8', type: 'OTHER', inline: false },
   '.doc': { mime: 'application/msword', type: 'OTHER', inline: false },
@@ -364,6 +365,13 @@ export function verifyMagicBytesForExt(ext, buffer) {
     return (buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP')
       ? { valid: true }
       : { valid: false, reason: 'File signature does not match WebP image.' };
+  }
+  if (cleanExt === '.ico') {
+    const isIco = buffer[0] === 0x00 && buffer[1] === 0x00 && buffer[2] === 0x01 && buffer[3] === 0x00;
+    const isPng = buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4E && buffer[3] === 0x47;
+    return (isIco || isPng)
+      ? { valid: true }
+      : { valid: false, reason: 'File signature does not match ICO/PNG icon file.' };
   }
   if (cleanExt === '.pdf') {
     return buffer.subarray(0, 5).toString('ascii') === '%PDF-'

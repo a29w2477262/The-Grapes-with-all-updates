@@ -1112,17 +1112,38 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           body.appendChild(descEl);
         }
 
-        // Agent-Only Commission Preview Pill (never shown to logged-out/non-agent visitors)
+        // Agent-Only Commission Breakdown per Tier (NEVER shown to logged-out/non-agent visitors)
         if (viewerRole === "AGENT" && showAgentCommissions && Array.isArray(c.packages)) {
-          const comms = c.packages.map((p) => p.agent_commission).filter(Boolean);
-          if (comms.length) {
-            const minEarn = Math.min(...comms.map((x) => Number(x.total_earning_pkr || 0)));
-            const maxEarn = Math.max(...comms.map((x) => Number(x.total_earning_pkr || 0)));
+          const tierRows = c.packages.filter((p) => p && p.agent_commission);
+          if (tierRows.length) {
             const commBox = document.createElement("div");
-            commBox.className = "mt-1 px-2.5 py-1.5 rounded bg-success-container/70 text-on-success-container text-[11px] font-mono font-semibold flex items-center justify-between gap-1";
-            commBox.textContent = minEarn === maxEarn
-              ? `Agent Earn: Rs. ${minEarn.toLocaleString()}`
-              : `Agent Earn: Rs. ${minEarn.toLocaleString()} – Rs. ${maxEarn.toLocaleString()}`;
+            commBox.className = "mt-1.5 p-2 rounded bg-success-container/75 border border-success/30 text-on-success-container text-[11px] flex flex-col gap-0.5";
+            const commHead = document.createElement("div");
+            commHead.className = "font-title font-semibold text-[11px] flex items-center justify-between gap-1";
+            commHead.textContent = `Your Agent Commission (${tierRows[0].agent_commission.commission_pct}%)`;
+            const commSub = document.createElement("span");
+            commSub.className = "font-normal text-[10px] opacity-85";
+            commSub.textContent = "On confirmed admission";
+            commHead.appendChild(commSub);
+            commBox.appendChild(commHead);
+            tierRows.forEach((p) => {
+              const cm = p.agent_commission;
+              const feeComm = Number(cm.fee_commission_pkr ?? Math.round((Number(p.fee_pkr || 0) * Number(cm.commission_pct || 0)) / 100));
+              const totalPkr = Number(cm.total_est_pkr ?? feeComm);
+              const bonusCr = Number(cm.admission_bonus_credits || 0);
+              const row = document.createElement("div");
+              row.className = "flex items-center justify-between gap-2 font-mono tabular-nums";
+              const leftLbl = document.createElement("span");
+              leftLbl.className = "truncate";
+              leftLbl.textContent = `${window.TGI_I18N?.translatePkgField(p, "tier_name") || p.tier_name} (Rs. ${Number(p.fee_pkr || 0).toLocaleString()})`;
+              const rightVal = document.createElement("span");
+              rightVal.className = "font-bold whitespace-nowrap";
+              rightVal.textContent = bonusCr > 0
+                ? `Rs. ${feeComm.toLocaleString()} + ${bonusCr} Cr (Total Rs. ${totalPkr.toLocaleString()})`
+                : `Rs. ${feeComm.toLocaleString()} Commission`;
+              row.append(leftLbl, rightVal);
+              commBox.appendChild(row);
+            });
             body.appendChild(commBox);
           }
         }
@@ -1150,9 +1171,41 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         ratingWrap.appendChild(revNum);
 
         const btnsWrap = document.createElement("div");
-        btnsWrap.className = "flex items-center gap-1.5 shrink-0";
+        btnsWrap.className = "flex flex-wrap items-center justify-end gap-1.5 shrink-0";
 
-        if (hasCourseVideo(c)) {
+        if (c.how_to_join_video_url && window.TGICourseVideo?.parseVideoSource?.(c.how_to_join_video_url)) {
+          const joinVidBtn = document.createElement("button");
+          joinVidBtn.type = "button";
+          joinVidBtn.className = "play-join-video-btn inline-flex items-center gap-1 px-2.5 py-1 rounded bg-light-primary text-white font-label text-[12px] leading-tight whitespace-nowrap hover:opacity-95 transition-opacity";
+          joinVidBtn.setAttribute("aria-label", `Watch how to join video for ${c.name}`);
+          const ji = document.createElement("span");
+          ji.className = "material-symbols-outlined text-[15px]";
+          ji.setAttribute("aria-hidden", "true");
+          ji.textContent = "help";
+          const jl = document.createElement("span");
+          jl.textContent = window.TGI_I18N?.getLang() === "ur" ? "داخلہ کیسے لیں" : "How to Join";
+          joinVidBtn.append(ji, jl);
+          joinVidBtn.addEventListener("click", () => window.TGICourseVideo.openCourseVideoModal(c, "join"));
+          btnsWrap.appendChild(joinVidBtn);
+        }
+
+        if (c.benefits_toc_video_url && window.TGICourseVideo?.parseVideoSource?.(c.benefits_toc_video_url)) {
+          const benVidBtn = document.createElement("button");
+          benVidBtn.type = "button";
+          benVidBtn.className = "play-benefits-video-btn inline-flex items-center gap-1 px-2.5 py-1 rounded bg-light-secondary text-white font-label text-[12px] leading-tight whitespace-nowrap hover:opacity-95 transition-opacity";
+          benVidBtn.setAttribute("aria-label", `Watch benefits and table of contents video for ${c.name}`);
+          const bi = document.createElement("span");
+          bi.className = "material-symbols-outlined text-[15px]";
+          bi.setAttribute("aria-hidden", "true");
+          bi.textContent = "menu_book";
+          const bl = document.createElement("span");
+          bl.textContent = window.TGI_I18N?.getLang() === "ur" ? "فوائد اور فہرست" : "Benefits & TOC";
+          benVidBtn.append(bi, bl);
+          benVidBtn.addEventListener("click", () => window.TGICourseVideo.openCourseVideoModal(c, "benefits"));
+          btnsWrap.appendChild(benVidBtn);
+        }
+
+        if (hasCourseVideo(c) && !c.how_to_join_video_url && !c.benefits_toc_video_url) {
           const playBtn = document.createElement("button");
           playBtn.type = "button";
           playBtn.className = "play-course-video-btn inline-flex items-center gap-1 px-2.5 py-1 rounded bg-light-secondary text-white font-label text-[12px] leading-tight whitespace-nowrap hover:opacity-95 transition-opacity";
@@ -1362,14 +1415,20 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
 
             if (viewerRole === "AGENT" && showAgentCommissions && pkg.agent_commission) {
               const cm = pkg.agent_commission;
+              const feeComm = Number(cm.fee_commission_pkr ?? Math.round((Number(pkg.fee_pkr || 0) * Number(cm.commission_pct || 0)) / 100));
+              const totalPkr = Number(cm.total_est_pkr ?? feeComm);
+              const totalCr = Number(cm.total_est_credits ?? 0);
+              const bonusCr = Number(cm.admission_bonus_credits || 0);
               const commBox = document.createElement("div");
-              commBox.className = "p-2 rounded bg-success-container/70 border border-success/30 text-on-success-container text-[12px] flex flex-col gap-0.5";
+              commBox.className = "p-2 rounded bg-success-container/75 border border-success/30 text-on-success-container text-[12px] flex flex-col gap-0.5";
               const hComm = document.createElement("div");
               hComm.className = "font-title font-semibold";
-              hComm.textContent = `Your Agent Commission: Rs. ${Number(cm.total_earning_pkr || 0).toLocaleString()} (${cm.total_earning_credits} Cr)`;
+              hComm.textContent = `Commission: Rs. ${feeComm.toLocaleString()} PKR (${cm.commission_pct}% of Rs. ${Number(pkg.fee_pkr || 0).toLocaleString()})`;
               const dComm = document.createElement("div");
               dComm.className = "font-mono text-[11px]";
-              dComm.textContent = `${cm.commission_pct}% First-Mo (Rs. ${Number(cm.first_month_commission_pkr).toLocaleString()}) + ${cm.admission_bonus_credits} Cr Bonus`;
+              dComm.textContent = bonusCr > 0
+                ? `+ ${bonusCr} Cr Bonus = Rs. ${totalPkr.toLocaleString()} PKR total (${totalCr} Cr) • On confirmed admission`
+                : `Payable on confirmed admission via your referral link`;
               commBox.append(hComm, dComm);
               top.appendChild(commBox);
             }

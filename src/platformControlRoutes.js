@@ -252,6 +252,26 @@ router.post('/promotions/evaluate', verifySameOriginMutation, rateLimit({ window
   if (promo.promo_type === 'AGENT_BONUS' && role !== 'AGENT' && role !== 'ADMIN') {
     return sendErr(res, 'This promotion code is not valid for student tuition checkout.', 403);
   }
+  if (promo.first_order_only && user && role !== 'ADMIN') {
+    const priorPaid = (db.transactions || []).some((t) =>
+      t.user_id === user.id &&
+      ['COURSE_FEE', 'ADMISSION_FEE', 'ENROLLMENT_FEE'].includes(String(t.tx_type || t.category || '').toUpperCase()) &&
+      t.status === 'APPROVED'
+    );
+    if (priorPaid) {
+      return sendErr(res, `Promotion "${code}" is valid for first-time course orders only.`, 400);
+    }
+  }
+  if (courseId) {
+    const inc = Array.isArray(promo.applicable_course_ids) ? promo.applicable_course_ids.map(Number).filter((n) => n > 0) : [];
+    const exc = Array.isArray(promo.excluded_course_ids) ? promo.excluded_course_ids.map(Number).filter((n) => n > 0) : [];
+    if (inc.length > 0 && !inc.includes(courseId)) {
+      return sendErr(res, `Promotion "${code}" does not apply to the selected course.`, 400);
+    }
+    if (exc.includes(courseId)) {
+      return sendErr(res, `Promotion "${code}" is excluded for the selected course.`, 400);
+    }
+  }
 
   let effectiveBase = Number.isFinite(baseAmount) && baseAmount > 0 ? baseAmount : 0;
   if (!effectiveBase && courseId) {
@@ -263,9 +283,12 @@ router.post('/promotions/evaluate', verifySameOriginMutation, rateLimit({ window
     return sendErr(res, `Minimum order amount of Rs. ${Number(promo.min_spend_pkr).toLocaleString()} required for code ${code}.`, 400);
   }
 
+  const rawDiscVal = promo.discount_kind === 'PERCENT'
+    ? Math.min(100, Math.max(0, Number(promo.discount_value || 0)))
+    : Math.max(0, Number(promo.discount_value || 0));
   let discountPkr = promo.discount_kind === 'PERCENT'
-    ? Math.round((effectiveBase * Number(promo.discount_value || 0)) / 100)
-    : Math.round(Number(promo.discount_value || 0));
+    ? Math.round((effectiveBase * rawDiscVal) / 100)
+    : Math.round(rawDiscVal);
   if (promo.max_discount_pkr && Number(promo.max_discount_pkr) > 0) {
     discountPkr = Math.min(discountPkr, Number(promo.max_discount_pkr));
   }
@@ -276,6 +299,8 @@ router.post('/promotions/evaluate', verifySameOriginMutation, rateLimit({ window
     promo_code: promo.promo_code,
     title: promo.title,
     promo_type: promo.promo_type,
+    discount_kind: promo.discount_kind,
+    discount_value: promo.discount_value,
     original_pkr: effectiveBase,
     discount_pkr: discountPkr,
     net_payable_pkr: netPkr
@@ -670,9 +695,48 @@ router.delete('/admin/announcement-bars/:id', verifySameOriginMutation, requireA
   return sendOk(res, 'Announcement bar deleted.');
 });
 
-// Promotions
+function normalizeCourseIdArray(val) {
+  if (!Array.isArray(val)) return [];
+  const out = [];
+  for (const x of val) {
+    const n = Number(x);
+    if (Number.isInteger(n) && n > 0 && !out.includes(n)) out.push(n);
+  }
+  return out.slice(0, 200);
+}
+
+function csvSafeCell(v) {
+  const s = String(v ?? '');
+  const guarded = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  return `"${guarded.replace(/"/g, '""')}"`;
+}
+
+// Promotions — Full WooCommerce-grade CRUD, Bulk Actions, Duplicate & Safe Export
 router.get('/admin/promotions', requireAdminPerm('promotions'), (_req, res) => {
   return sendOk(res, 'Promotions loaded.', { promotions: db.promotions || [] });
+});
+
+router.get('/admin/promotions/export', requireAdminPerm('promotions'), (req, res) => {
+  const fmt = String(req.query.format || 'csv').toLowerCase();
+  const rows = db.promotions || [];
+  if (fmt === 'json') {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="tgi-coupons-export.json"');
+    return res.send(JSON.stringify({ exported_at: new Date().toISOString(), count: rows.length, promotions: rows }, null, 2));
+  }
+  const cols = [
+    'id', 'promo_code', 'title', 'title_ur', 'promo_type', 'discount_kind', 'discount_value',
+    'max_discount_pkr', 'min_spend_pkr', 'eligible_role', 'target_scope', 'applicable_course_ids',
+    'excluded_course_ids', 'first_order_only', 'usage_limit', 'per_user_limit', 'used_count',
+    'starts_at', 'ends_at', 'is_active', 'is_archived', 'banner_text', 'admin_notes'
+  ];
+  const lines = [cols.join(',')];
+  for (const p of rows) {
+    lines.push(cols.map((k) => csvSafeCell(Array.isArray(p[k]) ? p[k].join('|') : p[k])).join(','));
+  }
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="tgi-coupons-export.csv"');
+  return res.send(lines.join('\n'));
 });
 
 router.post('/admin/promotions', verifySameOriginMutation, requireAdminPerm('promotions'), (req, res) => {
@@ -680,9 +744,18 @@ router.post('/admin/promotions', verifySameOriginMutation, requireAdminPerm('pro
   const promoCode = sanitizeText(b.promo_code, 40).toUpperCase().replace(/[^A-Z0-9_-]/g, '');
   const title = sanitizeText(b.title, 180);
   if (!promoCode || !title) return sendErr(res, 'Promo code and title are required.', 400);
-  if ((db.promotions || []).some((p) => p.promo_code.toUpperCase() === promoCode)) {
+  if ((db.promotions || []).some((p) => String(p.promo_code || '').toUpperCase() === promoCode)) {
     return sendErr(res, `Promotion code ${promoCode} already exists.`, 409);
   }
+  const discKind = b.discount_kind === 'FIXED_PKR' ? 'FIXED_PKR' : 'PERCENT';
+  const discVal = discKind === 'PERCENT'
+    ? Math.min(100, Math.max(1, Number(b.discount_value || 10)))
+    : Math.max(1, Math.round(Number(b.discount_value || 500)));
+  if (b.starts_at && b.ends_at && new Date(b.ends_at).getTime() < new Date(b.starts_at).getTime()) {
+    return sendErr(res, 'Expiry date cannot be earlier than start date.', 400);
+  }
+  const applicableCourseIds = normalizeCourseIdArray(b.applicable_course_ids);
+  const excludedCourseIds = normalizeCourseIdArray(b.excluded_course_ids);
   const now = new Date().toISOString();
   const item = {
     id: db.counters.promotion++,
@@ -690,19 +763,24 @@ router.post('/admin/promotions', verifySameOriginMutation, requireAdminPerm('pro
     title,
     title_ur: sanitizeText(b.title_ur, 220),
     promo_type: ['COURSE_DISCOUNT', 'SERVICE_DISCOUNT', 'AGENT_BONUS', 'REGISTRATION_OFFER'].includes(b.promo_type) ? b.promo_type : 'COURSE_DISCOUNT',
-    discount_kind: b.discount_kind === 'FIXED_PKR' ? 'FIXED_PKR' : 'PERCENT',
-    discount_value: Math.max(1, Number(b.discount_value || 10)),
-    max_discount_pkr: b.max_discount_pkr ? Number(b.max_discount_pkr) : null,
+    discount_kind: discKind,
+    discount_value: discVal,
+    max_discount_pkr: b.max_discount_pkr ? Math.max(0, Number(b.max_discount_pkr)) : null,
     min_spend_pkr: Math.max(0, Number(b.min_spend_pkr || 0)),
-    target_scope: sanitizeText(b.target_scope || 'ALL', 80),
+    target_scope: applicableCourseIds.length ? 'SELECTED_COURSES' : sanitizeText(b.target_scope || 'ALL', 80),
+    applicable_course_ids: applicableCourseIds,
+    excluded_course_ids: excludedCourseIds,
+    first_order_only: b.first_order_only ? 1 : 0,
     eligible_role: ['ALL', 'STUDENT', 'AGENT', 'PUBLIC'].includes(String(b.eligible_role || 'ALL').toUpperCase()) ? String(b.eligible_role || 'ALL').toUpperCase() : 'ALL',
     usage_limit: b.usage_limit ? safePositiveInt(b.usage_limit, 100, 1000000) : null,
-    per_user_limit: safePositiveInt(b.per_user_limit, 1, 100),
+    per_user_limit: b.per_user_limit ? safePositiveInt(b.per_user_limit, 1, 1000) : 1,
     used_count: 0,
     banner_text: sanitizeText(b.banner_text, 255),
+    admin_notes: sanitizeText(b.admin_notes, 500),
     starts_at: b.starts_at || null,
     ends_at: b.ends_at || null,
     is_active: b.is_active === false || b.is_active === 0 ? 0 : 1,
+    is_archived: 0,
     created_at: now,
     updated_at: now
   };
@@ -712,23 +790,117 @@ router.post('/admin/promotions', verifySameOriginMutation, requireAdminPerm('pro
   return sendOk(res, `Promotion ${promoCode} created.`, { promotion: item }, 201);
 });
 
+router.post('/admin/promotions/bulk', verifySameOriginMutation, requireAdminPerm('promotions', 'edit'), (req, res) => {
+  const action = String(req.body?.action || '').toUpperCase();
+  const ids = normalizeCourseIdArray(req.body?.ids);
+  if (!ids.length) return sendErr(res, 'Select at least one coupon.', 400);
+  if (!['ACTIVATE', 'PAUSE', 'ARCHIVE', 'RESTORE', 'RESET_USAGE', 'DELETE'].includes(action)) {
+    return sendErr(res, 'Unsupported bulk action.', 400);
+  }
+  const idSet = new Set(ids);
+  const now = new Date().toISOString();
+  let affected = 0;
+  if (action === 'DELETE') {
+    const before = (db.promotions || []).length;
+    db.promotions = (db.promotions || []).filter((x) => !idSet.has(Number(x.id)));
+    affected = before - db.promotions.length;
+  } else {
+    for (const item of (db.promotions || [])) {
+      if (!idSet.has(Number(item.id))) continue;
+      if (action === 'ACTIVATE') { item.is_active = 1; item.is_archived = 0; }
+      else if (action === 'PAUSE') { item.is_active = 0; }
+      else if (action === 'ARCHIVE') { item.is_archived = 1; item.is_active = 0; }
+      else if (action === 'RESTORE') { item.is_archived = 0; }
+      else if (action === 'RESET_USAGE') { item.used_count = 0; }
+      item.updated_at = now;
+      affected++;
+    }
+  }
+  persistCmsState();
+  broadcastCampaignUpdate('promotion:updated', { action: `BULK_${action}`, count: affected });
+  return sendOk(res, `Updated ${affected} coupon(s).`, { affected });
+});
+
+router.post('/admin/promotions/:id/duplicate', verifySameOriginMutation, requireAdminPerm('promotions'), (req, res) => {
+  const src = (db.promotions || []).find((x) => x.id === Number(req.params.id));
+  if (!src) return sendErr(res, 'Promotion not found.', 404);
+  let suffix = 1;
+  let newCode = `${src.promo_code}-COPY`;
+  while ((db.promotions || []).some((p) => String(p.promo_code || '').toUpperCase() === newCode)) {
+    suffix++;
+    newCode = `${src.promo_code}-COPY${suffix}`;
+  }
+  const now = new Date().toISOString();
+  const copy = {
+    ...src,
+    id: db.counters.promotion++,
+    promo_code: newCode.slice(0, 40),
+    title: `${src.title} (Copy)`,
+    applicable_course_ids: Array.isArray(src.applicable_course_ids) ? [...src.applicable_course_ids] : [],
+    excluded_course_ids: Array.isArray(src.excluded_course_ids) ? [...src.excluded_course_ids] : [],
+    used_count: 0,
+    is_active: 0,
+    is_archived: 0,
+    created_at: now,
+    updated_at: now
+  };
+  db.promotions.unshift(copy);
+  persistCmsState();
+  broadcastCampaignUpdate('promotion:updated', { action: 'CREATED', id: copy.id });
+  return sendOk(res, `Duplicated as ${copy.promo_code} (Paused).`, { promotion: copy }, 201);
+});
+
 router.patch('/admin/promotions/:id', verifySameOriginMutation, requireAdminPerm('promotions', 'edit'), (req, res) => {
   const item = (db.promotions || []).find((x) => x.id === Number(req.params.id));
   if (!item) return sendErr(res, 'Promotion not found.', 404);
   const b = req.body || {};
+  if (typeof b.promo_code === 'string' && b.promo_code.trim()) {
+    const cleanCode = sanitizeText(b.promo_code, 40).toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    if (cleanCode && cleanCode !== item.promo_code) {
+      if ((db.promotions || []).some((p) => p.id !== item.id && String(p.promo_code || '').toUpperCase() === cleanCode)) {
+        return sendErr(res, `Promotion code ${cleanCode} already exists.`, 409);
+      }
+      item.promo_code = cleanCode;
+    }
+  }
   if (typeof b.title === 'string' && b.title.trim()) item.title = sanitizeText(b.title, 180);
   if (typeof b.title_ur === 'string') item.title_ur = sanitizeText(b.title_ur, 220);
+  if (['COURSE_DISCOUNT', 'SERVICE_DISCOUNT', 'AGENT_BONUS', 'REGISTRATION_OFFER'].includes(b.promo_type)) {
+    item.promo_type = b.promo_type;
+  }
   if (b.discount_kind === 'FIXED_PKR' || b.discount_kind === 'PERCENT') item.discount_kind = b.discount_kind;
-  if (b.discount_value !== undefined) item.discount_value = Math.max(1, Number(b.discount_value || 10));
-  if (b.max_discount_pkr !== undefined) item.max_discount_pkr = b.max_discount_pkr ? Number(b.max_discount_pkr) : null;
+  if (b.discount_value !== undefined) {
+    item.discount_value = item.discount_kind === 'PERCENT'
+      ? Math.min(100, Math.max(1, Number(b.discount_value || 10)))
+      : Math.max(1, Math.round(Number(b.discount_value || 500)));
+  } else if (item.discount_kind === 'PERCENT' && Number(item.discount_value) > 100) {
+    item.discount_value = 100;
+  }
+  if (b.max_discount_pkr !== undefined) item.max_discount_pkr = b.max_discount_pkr ? Math.max(0, Number(b.max_discount_pkr)) : null;
   if (b.min_spend_pkr !== undefined) item.min_spend_pkr = Math.max(0, Number(b.min_spend_pkr || 0));
   if (b.eligible_role && ['ALL', 'STUDENT', 'AGENT', 'PUBLIC'].includes(String(b.eligible_role).toUpperCase())) {
     item.eligible_role = String(b.eligible_role).toUpperCase();
   }
+  if (Array.isArray(b.applicable_course_ids)) {
+    item.applicable_course_ids = normalizeCourseIdArray(b.applicable_course_ids);
+    item.target_scope = item.applicable_course_ids.length ? 'SELECTED_COURSES' : 'ALL';
+  }
+  if (Array.isArray(b.excluded_course_ids)) {
+    item.excluded_course_ids = normalizeCourseIdArray(b.excluded_course_ids);
+  }
+  if (b.first_order_only !== undefined) item.first_order_only = b.first_order_only ? 1 : 0;
   if (typeof b.banner_text === 'string') item.banner_text = sanitizeText(b.banner_text, 255);
+  if (typeof b.admin_notes === 'string') item.admin_notes = sanitizeText(b.admin_notes, 500);
   if (b.usage_limit !== undefined) item.usage_limit = b.usage_limit ? safePositiveInt(b.usage_limit, 100, 1000000) : null;
-  if (b.starts_at !== undefined) item.starts_at = b.starts_at || null;
-  if (b.ends_at !== undefined) item.ends_at = b.ends_at || null;
+  if (b.per_user_limit !== undefined) item.per_user_limit = b.per_user_limit ? safePositiveInt(b.per_user_limit, 1, 1000) : 1;
+  if (b.reset_usage === true) item.used_count = 0;
+  const nextStart = b.starts_at !== undefined ? (b.starts_at || null) : item.starts_at;
+  const nextEnd = b.ends_at !== undefined ? (b.ends_at || null) : item.ends_at;
+  if (nextStart && nextEnd && new Date(nextEnd).getTime() < new Date(nextStart).getTime()) {
+    return sendErr(res, 'Expiry date cannot be earlier than start date.', 400);
+  }
+  item.starts_at = nextStart;
+  item.ends_at = nextEnd;
   if (b.is_active !== undefined) item.is_active = b.is_active ? 1 : 0;
   if (b.is_archived !== undefined) item.is_archived = b.is_archived ? 1 : 0;
   item.updated_at = new Date().toISOString();

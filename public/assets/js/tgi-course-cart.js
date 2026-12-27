@@ -147,7 +147,12 @@
     return getDetailedItems().reduce((sum, x) => sum + Number(x.fee_pkr || 0), 0);
   }
 
-  function getCheckoutUrl() {
+  function isOnSignupPage() {
+    const p = String(window.location.pathname || '').toLowerCase();
+    return p.includes('admissionsregistration');
+  }
+
+  function getCheckoutUrl(overrideCourseId, overridePkgId) {
     const base = isMobilePath()
       ? '../admissions-registration-mobile/AdmissionsRegistrationMobile.html'
       : '../admissions-registration/AdmissionsRegistration.html';
@@ -155,12 +160,14 @@
     const ref = (curQs.get('ref') || '').trim();
     const outQs = new URLSearchParams();
     if (ref) outQs.set('ref', ref);
-    if (cartItems.length > 0) {
-      outQs.set('course', String(cartItems[0].course_id));
-      if (cartItems[0].package_id) outQs.set('pkg', String(cartItems[0].package_id));
+    const cid = overrideCourseId || (cartItems.length > 0 ? cartItems[0].course_id : null);
+    const pid = overridePkgId !== undefined ? overridePkgId : (cartItems.length > 0 ? cartItems[0].package_id : null);
+    if (cid) {
+      outQs.set('course', String(cid));
+      if (pid) outQs.set('pkg', String(pid));
     }
     const qsStr = outQs.toString();
-    return `${base}${qsStr ? `?${qsStr}` : ''}#courseSelectionSection`;
+    return `${base}${qsStr ? `?${qsStr}` : ''}`;
   }
 
   function updateHeaderBadges() {
@@ -253,11 +260,17 @@
     const slot = ['DAY', 'NIGHT', 'EVENING'].includes(opts.shift_slot) ? opts.shift_slot : 'DAY';
 
     const existing = cartItems.find((x) => Number(x.course_id) === cid);
+    let resolvedPkgId = pkg ? Number(pkg.id) : (opts.package_id ? Number(opts.package_id) : null);
     if (existing) {
-      if (opts.package_id !== undefined) existing.package_id = pkg ? Number(pkg.id) : Number(opts.package_id || 0) || null;
+      if (opts.package_id !== undefined) existing.package_id = resolvedPkgId;
       if (opts.study_mode !== undefined) existing.study_mode = mode;
       if (opts.shift_slot !== undefined) existing.shift_slot = slot;
+      resolvedPkgId = existing.package_id || null;
       notify();
+      if (!opts.noRedirect && !opts.silent && !isOnSignupPage()) {
+        window.location.href = getCheckoutUrl(cid, resolvedPkgId);
+        return;
+      }
       if (!opts.silent) showToast(`Updated ${course?.title || 'course'} in cart`, opts.showViewBtn !== false);
       return;
     }
@@ -269,11 +282,15 @@
 
     cartItems.push({
       course_id: cid,
-      package_id: pkg ? Number(pkg.id) : (opts.package_id ? Number(opts.package_id) : null),
+      package_id: resolvedPkgId,
       study_mode: mode,
       shift_slot: slot
     });
     notify();
+    if (!opts.noRedirect && !opts.silent && !isOnSignupPage()) {
+      window.location.href = getCheckoutUrl(cid, resolvedPkgId);
+      return;
+    }
     if (!opts.silent) showToast(`Added ${course?.title || 'course'} to cart`, opts.showViewBtn !== false);
   }
 
@@ -678,16 +695,41 @@
         }
         priceRow.appendChild(priceBox);
 
-        if ((course.feature_video_url || course.policy_video_url) && window.TGICourseVideo) {
-          const vidBtn = el('button', 'inline-flex items-center gap-1 text-[11px] font-label text-light-secondary hover:underline whitespace-nowrap shrink-0', '');
-          vidBtn.type = 'button';
-          const vIco = el('span', 'material-symbols-outlined text-[15px]', 'play_circle');
-          vIco.setAttribute('aria-hidden', 'true');
-          vidBtn.append(vIco, el('span', '', 'Preview'));
-          vidBtn.addEventListener('click', () => {
-            window.TGICourseVideo.openCourseVideoModal(course, course.feature_video_url ? 'feature' : 'policy');
-          });
-          priceRow.appendChild(vidBtn);
+        const hasJoinVid = Boolean(course.how_to_join_video_url);
+        const hasBenVid = Boolean(course.benefits_toc_video_url);
+        const hasAnyVid = Boolean(hasJoinVid || hasBenVid || course.feature_video_url || course.policy_video_url);
+        if (hasAnyVid && window.TGICourseVideo) {
+          const vidWrap = el('div', 'flex flex-wrap items-center gap-1.5 shrink-0');
+          if (hasJoinVid) {
+            const jBtn = el('button', 'inline-flex items-center gap-0.5 text-[11px] font-label text-light-primary hover:underline whitespace-nowrap', '');
+            jBtn.type = 'button';
+            const jIco = el('span', 'material-symbols-outlined text-[14px]', 'help');
+            jIco.setAttribute('aria-hidden', 'true');
+            jBtn.append(jIco, el('span', '', 'How to Join'));
+            jBtn.addEventListener('click', () => window.TGICourseVideo.openCourseVideoModal(course, 'join'));
+            vidWrap.appendChild(jBtn);
+          }
+          if (hasBenVid) {
+            const bBtn = el('button', 'inline-flex items-center gap-0.5 text-[11px] font-label text-light-secondary hover:underline whitespace-nowrap', '');
+            bBtn.type = 'button';
+            const bIco = el('span', 'material-symbols-outlined text-[14px]', 'menu_book');
+            bIco.setAttribute('aria-hidden', 'true');
+            bBtn.append(bIco, el('span', '', 'Benefits & TOC'));
+            bBtn.addEventListener('click', () => window.TGICourseVideo.openCourseVideoModal(course, 'benefits'));
+            vidWrap.appendChild(bBtn);
+          }
+          if (!hasJoinVid && !hasBenVid) {
+            const vidBtn = el('button', 'inline-flex items-center gap-1 text-[11px] font-label text-light-secondary hover:underline whitespace-nowrap', '');
+            vidBtn.type = 'button';
+            const vIco = el('span', 'material-symbols-outlined text-[15px]', 'play_circle');
+            vIco.setAttribute('aria-hidden', 'true');
+            vidBtn.append(vIco, el('span', '', 'Preview'));
+            vidBtn.addEventListener('click', () => {
+              window.TGICourseVideo.openCourseVideoModal(course, course.feature_video_url ? 'feature' : 'policy');
+            });
+            vidWrap.appendChild(vidBtn);
+          }
+          priceRow.appendChild(vidWrap);
         }
         footer.appendChild(priceRow);
 
@@ -745,7 +787,7 @@
 
       const header = el('div', 'flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-light-outline-variant');
       const titleGroup = el('div', 'flex items-center gap-2');
-      const hIco = el('span', 'material-symbols-outlined text-[20px] text-light-primary', 'shopping_cart_checkout');
+      const hIco = el('span', 'material-symbols-outlined text-[20px] text-light-primary', 'menu_book');
       hIco.setAttribute('aria-hidden', 'true');
       titleGroup.append(
         hIco,
@@ -836,16 +878,25 @@
       });
       mountEl.appendChild(list);
 
+      const couponHost = el('div', 'pt-2.5');
+      mountEl.appendChild(couponHost);
+      if (window.TGICouponWidget && typeof window.TGICouponWidget.mountInlineCouponBox === 'function') {
+        window.TGICouponWidget.mountInlineCouponBox(couponHost, {
+          role: 'STUDENT',
+          getAmount: () => getSubtotal(),
+          getCourseId: () => items[0]?.course_id,
+          autoApply: true
+        });
+      }
+
       const footActions = el('div', 'pt-2.5 mt-2.5 border-t border-light-outline-variant/60 flex flex-wrap items-center justify-between gap-2');
       const addMoreBtn = el('button', 'text-[12px] font-label font-semibold text-light-secondary hover:underline', '+ Add More Courses Below ↓');
       addMoreBtn.type = 'button';
       addMoreBtn.addEventListener('click', scrollToOtherCourses);
-      const jumpBtn = el('button', 'px-3 py-1 rounded bg-light-primary text-white font-label text-[12px] font-semibold hover:bg-light-primary-container', 'Fill Registration Form ↓');
-      jumpBtn.type = 'button';
-      jumpBtn.addEventListener('click', () => {
-        document.getElementById('regForm')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
-      footActions.append(addMoreBtn, jumpBtn);
+      footActions.append(
+        addMoreBtn,
+        el('span', 'text-[11px] text-light-on-surface-variant', 'Submit the form below to proceed straight to Checkout.')
+      );
       mountEl.appendChild(footActions);
     }
 

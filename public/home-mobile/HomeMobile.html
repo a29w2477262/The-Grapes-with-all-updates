@@ -467,14 +467,31 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           }
 
           if (mobViewerRole === "AGENT" && mobShowAgentCommissions && Array.isArray(c.packages)) {
-            const comms = c.packages.map((p) => p.agent_commission).filter(Boolean);
-            if (comms.length) {
-              const minE = Math.min(...comms.map((x) => Number(x.total_earning_pkr || 0)));
-              const maxE = Math.max(...comms.map((x) => Number(x.total_earning_pkr || 0)));
-              const commBadge = document.createElement("div");
-              commBadge.className = "mt-1 inline-block px-2 py-0.5 rounded bg-success-container text-on-success-container font-mono text-[10px] font-semibold";
-              commBadge.textContent = minE === maxE ? `Agent Earn: Rs. ${minE.toLocaleString()}` : `Agent Earn: Rs. ${minE.toLocaleString()}–${maxE.toLocaleString()}`;
-              top.appendChild(commBadge);
+            const tierRows = c.packages.filter((p) => p && p.agent_commission);
+            if (tierRows.length) {
+              const commBox = document.createElement("div");
+              commBox.className = "mt-1 p-2 rounded border border-success/40 bg-success-container/60 flex flex-col gap-0.5";
+              const hdr = document.createElement("div");
+              hdr.className = "font-label text-[10px] font-semibold text-on-success-container";
+              hdr.textContent = "Agent Commission (On confirmed admission)";
+              commBox.appendChild(hdr);
+              tierRows.forEach((p) => {
+                const ac = p.agent_commission;
+                const row = document.createElement("div");
+                row.className = "flex items-center justify-between gap-2 text-[10px] text-on-success-container tabular-nums";
+                const feeVal = Number(p.fee_pkr || 0);
+                const commPct = Number(ac.commission_pct || 0);
+                const commPkr = Number(ac.fee_commission_pkr ?? Math.round((feeVal * commPct) / 100));
+                const left = document.createElement("span");
+                left.className = "truncate";
+                left.textContent = `${trP(p, "tier_name") || p.tier_name} (${feeVal.toLocaleString()} PKR)`;
+                const right = document.createElement("span");
+                right.className = "font-mono font-semibold shrink-0";
+                right.textContent = `${commPkr.toLocaleString()} PKR (${commPct}%)`;
+                row.append(left, right);
+                commBox.appendChild(row);
+              });
+              top.appendChild(commBox);
             }
           }
 
@@ -484,8 +501,24 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           meta.className = "font-label text-[11px] text-warning font-semibold tabular-nums";
           meta.textContent = c.show_stars !== 0 ? `★ ${Number(c.rating || 4.8).toFixed(1)} (${c.review_count || 0})` : ((c.packages || []).length ? `${(c.packages || []).length} Tiers` : "");
           const actions = document.createElement("div");
-          actions.className = "flex items-center gap-1 shrink-0";
-          if (mobHasVideo(c)) {
+          actions.className = "flex flex-wrap items-center gap-1 shrink-0";
+          if (c.how_to_join_video_url && window.TGICourseVideo?.parseVideoSource?.(c.how_to_join_video_url)) {
+            const jBtn = document.createElement("button");
+            jBtn.type = "button";
+            jBtn.className = "inline-flex items-center gap-0.5 px-2 py-1 rounded bg-light-primary text-white font-label text-[11px] whitespace-nowrap";
+            jBtn.textContent = window.TGI_I18N?.getLang() === "ur" ? "داخلہ گائیڈ" : "How to Join";
+            jBtn.addEventListener("click", () => window.TGICourseVideo.openCourseVideoModal(c, "join"));
+            actions.appendChild(jBtn);
+          }
+          if (c.benefits_toc_video_url && window.TGICourseVideo?.parseVideoSource?.(c.benefits_toc_video_url)) {
+            const bBtn = document.createElement("button");
+            bBtn.type = "button";
+            bBtn.className = "inline-flex items-center gap-0.5 px-2 py-1 rounded bg-light-secondary text-white font-label text-[11px] whitespace-nowrap";
+            bBtn.textContent = window.TGI_I18N?.getLang() === "ur" ? "فوائد و فہرست" : "Benefits & TOC";
+            bBtn.addEventListener("click", () => window.TGICourseVideo.openCourseVideoModal(c, "benefits"));
+            actions.appendChild(bBtn);
+          }
+          if (mobHasVideo(c) && !c.how_to_join_video_url && !c.benefits_toc_video_url) {
             const playBtn = document.createElement("button");
             playBtn.type = "button";
             playBtn.className = "inline-flex items-center gap-0.5 px-2 py-1 rounded bg-light-secondary text-white font-label text-[11px] whitespace-nowrap";
@@ -637,9 +670,14 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           }
           if (mobViewerRole === "AGENT" && mobShowAgentCommissions && p.agent_commission) {
             const cm = p.agent_commission;
+            const feeComm = Number(cm.fee_commission_pkr ?? Math.round((Number(p.fee_pkr || 0) * Number(cm.commission_pct || 0)) / 100));
+            const totalPkr = Number(cm.total_est_pkr ?? feeComm);
+            const bonusCr = Number(cm.admission_bonus_credits || 0);
             const cDiv = document.createElement("div");
-            cDiv.className = "p-1.5 rounded bg-success-container/70 text-on-success-container text-[11px] font-mono";
-            cDiv.textContent = `Commission: Rs. ${Number(cm.total_earning_pkr || 0).toLocaleString()} (${cm.commission_pct}% = Rs. ${Number(cm.first_month_commission_pkr).toLocaleString()} + ${cm.admission_bonus_credits} Cr)`;
+            cDiv.className = "p-1.5 rounded bg-success-container/75 border border-success/30 text-on-success-container text-[11px] font-mono";
+            cDiv.textContent = bonusCr > 0
+              ? `Commission: Rs. ${feeComm.toLocaleString()} PKR (${cm.commission_pct}%) + ${bonusCr} Cr = Rs. ${totalPkr.toLocaleString()} total • On confirmed admission`
+              : `Commission: Rs. ${feeComm.toLocaleString()} PKR (${cm.commission_pct}% of Rs. ${Number(p.fee_pkr || 0).toLocaleString()}) • On confirmed admission`;
             box.appendChild(cDiv);
           }
           const refSuffix = (mobViewerRole === "AGENT" && mobAgentCommSummary?.static_id)

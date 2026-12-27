@@ -13,7 +13,7 @@ let stateBackup = null;
 
 const { app, httpServer } = await import('../server.js');
 const { db } = await import('../src/db.js');
-const { signSessionToken } = await import('../src/security.js');
+const { signSessionToken, verifyMagicBytesForExt } = await import('../src/security.js');
 
 let baseUrl = '';
 
@@ -425,7 +425,7 @@ describe('Static Asset Versioning, Security Headers, Health & TGIApi Contracts',
 
   test('Course video widget hides gracefully when no videos are configured on a course', async () => {
     const courseVideoSrc = fs.readFileSync(path.resolve(process.cwd(), 'public/assets/js/course-video.js'), 'utf8');
-    assert.match(courseVideoSrc, /if\s*\(!fvParsed\s*&&\s*!pvParsed\)\s*\{\s*return null;/);
+    assert.match(courseVideoSrc, /if\s*\(!availableKinds\.length\)\s*\{\s*return null;/);
   });
 
   test('OTP verification is removed from signup forms and registration succeeds without OTP even on hosted domain', async () => {
@@ -1255,5 +1255,368 @@ describe('Static Asset Versioning, Security Headers, Health & TGIApi Contracts',
       assert.ok(gridIdx > formEndIdx, `Selectable Agent offers grid MUST appear BELOW signup form on ${pg}`);
     }
   });
+
+  test('Admin can change password and email even when ADMIN_PASSCODE is set, and favicon/title apply dynamically', async () => {
+    const adminToken = signSessionToken({ uid: 1, role: 'ADMIN' });
+    const adminUser = db.users.find((u) => Number(u.id) === 1);
+    const prevEnvPass = process.env.ADMIN_PASSCODE;
+    const prevEmail = adminUser.email;
+    const prevPassHash = adminUser.password_hash;
+    const prevChangedFlag = adminUser.password_changed_via_dashboard;
+    const prevFav = db.site_config.favicon_url;
+    const prevTitle = db.site_config.brand_title;
+    const prevSeoTitle = db.site_config.seo_meta_title;
+
+    process.env.ADMIN_PASSCODE = 'HostPass!2026';
+    try {
+      const profGet = await fetch(`${baseUrl}/api/v1/admin/profile`, {
+        headers: { Authorization: `Bearer ${adminToken}` }
+      });
+      assert.equal(profGet.status, 200);
+      const profData = (await profGet.json()).data;
+      assert.equal(profData.env_password_locked, false);
+      assert.ok(profData.password_source);
+
+      // Wrong current password must return 401
+      const badUpd = await fetch(`${baseUrl}/api/v1/admin/profile`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+        body: JSON.stringify({ current_password: 'wrong-password', new_password: 'NewAdminPass!2026' })
+      });
+      assert.equal(badUpd.status, 401);
+
+      // Valid host passcode updates password and email
+      const newEmail = `admin-updated-${Date.now()}@example.com`;
+      const goodUpd = await fetch(`${baseUrl}/api/v1/admin/profile`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+        body: JSON.stringify({
+          full_name: adminUser.full_name,
+          email: newEmail,
+          current_password: 'HostPass!2026',
+          new_password: 'NewAdminPass!2026'
+        })
+      });
+      assert.equal(goodUpd.status, 200);
+      assert.equal(adminUser.email, newEmail);
+      assert.equal(adminUser.password_changed_via_dashboard, true);
+
+      // Login succeeds with the new dashboard password
+      const loginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+        body: JSON.stringify({ identifier: newEmail, password: 'NewAdminPass!2026' })
+      });
+      assert.equal(loginRes.status, 200);
+
+      // Favicon & Title update reflects in server-rendered HTML
+      const iconUrl = '/uploads/custom-icon-test.ico';
+      const scRes = await fetch(`${baseUrl}/api/v1/admin/site-config`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+        body: JSON.stringify({
+          favicon_url: iconUrl,
+          brand_title: 'TGI Brand Test',
+          seo_meta_title: 'TGI Dynamic Title Test'
+        })
+      });
+      assert.equal(scRes.status, 200);
+
+      const homeHtml = await (await fetch(`${baseUrl}/home/Home.html`)).text();
+      assert.ok(homeHtml.includes(iconUrl), '/home/Home.html must inject dynamic favicon_url');
+      assert.ok(homeHtml.includes('TGI Dynamic Title Test'), '/home/Home.html must inject dynamic seo_meta_title');
+      const loginHtml = await (await fetch(`${baseUrl}/login/Login.html`)).text();
+      assert.ok(loginHtml.includes(iconUrl), '/login/Login.html must inject dynamic favicon_url');
+      assert.ok(loginHtml.includes('TGI Brand Test'), '/login/Login.html must inject dynamic brand_title');
+
+      // .ico magic byte validation accepts valid ICO header and rejects HTML
+      const validIco = Buffer.from([0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x10, 0x10]);
+      const fakeIco = Buffer.from('<svg><script>alert(1)</script></svg>');
+      assert.equal(verifyMagicBytesForExt('.ico', validIco).valid, true);
+      assert.equal(verifyMagicBytesForExt('.ico', fakeIco).valid, false);
+    } finally {
+      if (prevEnvPass === undefined) delete process.env.ADMIN_PASSCODE;
+      else process.env.ADMIN_PASSCODE = prevEnvPass;
+      adminUser.email = prevEmail;
+      adminUser.password_hash = prevPassHash;
+      adminUser.password_changed_via_dashboard = prevChangedFlag;
+      db.site_config.favicon_url = prevFav;
+      db.site_config.brand_title = prevTitle;
+      db.site_config.seo_meta_title = prevSeoTitle;
+    }
+  });
+
+  test('Admin dashboard includes Users CRUD manager, WooCommerce-style course listing, icon/title editor, and dual helping video controls', async () => {
+    const html = await (await fetch(`${baseUrl}/admin-dashboard/AdminDashboard.html`)).text();
+    for (const token of [
+      'tgi-admin-users-crud.js',
+      'tgi-admin-course-catalog.js',
+      'saveSiteIconTitleBtn',
+      'cmsFaviconFile',
+      'admProfConfirmPass',
+      'editCourseJoinVideoUrl',
+      'editCourseBenefitsVideoUrl'
+    ]) {
+      assert.ok(html.includes(token), `AdminDashboard.html missing ${token}`);
+    }
+    assert.equal((await fetch(`${baseUrl}/assets/js/tgi-admin-users-crud.js`)).status, 200);
+    assert.equal((await fetch(`${baseUrl}/assets/js/tgi-admin-course-catalog.js`)).status, 200);
+  });
+
+  test('Signup strictly requires agreement, routes course-less signups to Dashboard and course signups to Checkout, and omits duplicate cart header button', async () => {
+    for (const pg of [
+      '/admissions-registration/AdmissionsRegistration.html',
+      '/admissions-registration-mobile/AdmissionsRegistrationMobile.html'
+    ]) {
+      const html = await (await fetch(`${baseUrl}${pg}`)).text();
+      assert.doesNotMatch(html, /id=["'](regHeaderCartBtn|mobRegCartBtn)["']/, `Duplicate header cart button must be removed on ${pg}`);
+    }
+
+    const basePayload = {
+      role: 'STUDENT',
+      doc_type: 'CNIC',
+      full_name: 'Validation Check User',
+      father_name: 'Guardian Name',
+      gender: 'Male',
+      dob: '2001-05-10',
+      email: `valcheck-${Date.now()}@example.com`,
+      phone: '03001112233',
+      whatsapp: '03001112233',
+      address: 'Street 1, Block A',
+      city: 'Lahore',
+      province: 'Punjab',
+      country: 'Pakistan',
+      password: 'SafePassword123',
+      confirm_password: 'SafePassword123',
+      doc_number: `35202-${String(Date.now()).slice(-7)}-1`,
+      terms_accepted: false,
+      course_selections: []
+    };
+
+    const failTerms = await fetch(`${baseUrl}/api/v1/admissions/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+      body: JSON.stringify(basePayload)
+    });
+    assert.equal(failTerms.status, 400);
+    const failJson = await failTerms.json();
+    assert.ok(failJson.field_errors?.terms_accepted, 'Missing terms_accepted must return field error');
+
+    const createdEmails = [];
+    try {
+      // Signup with NO course -> Dashboard redirect + session cookie works on read-only dashboard
+      const noCourseEmail = `nocourse-${Date.now()}@example.com`;
+      createdEmails.push(noCourseEmail);
+      const uniqA = String(Date.now()).slice(-7);
+      const okDash = await fetch(`${baseUrl}/api/v1/admissions/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+        body: JSON.stringify({
+          ...basePayload,
+          email: noCourseEmail,
+          phone: `0301${uniqA}`,
+          whatsapp: `0301${uniqA}`,
+          doc_number: `35201-${uniqA}-3`,
+          terms_accepted: true,
+          course_selections: []
+        })
+      });
+      assert.equal(okDash.status, 201);
+      const setCookie = okDash.headers.get('set-cookie') || '';
+      const dashJson = await okDash.json();
+      assert.equal(dashJson.data.redirect_target, 'dashboard');
+      assert.equal(dashJson.data.has_selected_courses, false);
+      assert.ok(setCookie.includes('tgi_session='), 'Expected pending session cookie');
+
+      const cookiePair = setCookie.split(';')[0];
+      assert.equal((await fetch(`${baseUrl}/api/v1/auth/me`, { headers: { Cookie: cookiePair } })).status, 200);
+      assert.equal((await fetch(`${baseUrl}/api/v1/student/dashboard`, { headers: { Cookie: cookiePair } })).status, 200);
+      assert.equal((await fetch(`${baseUrl}/api/v1/admin/profile`, { headers: { Cookie: cookiePair } })).status, 401);
+
+      // Signup WITH course selection -> Checkout redirect
+      const withCourseEmail = `withcourse-${Date.now()}@example.com`;
+      const uniqB = String(Date.now() + 7).slice(-7);
+      createdEmails.push(withCourseEmail);
+      const okCheckout = await fetch(`${baseUrl}/api/v1/admissions/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+        body: JSON.stringify({
+          ...basePayload,
+          email: withCourseEmail,
+          phone: `0302${uniqB}`,
+          whatsapp: `0302${uniqB}`,
+          doc_number: `35203-${uniqB}-5`,
+          terms_accepted: true,
+          course_selections: [{ course_id: 1 }]
+        })
+      });
+      assert.equal(okCheckout.status, 201);
+      const coJson = await okCheckout.json();
+      assert.equal(coJson.data.redirect_target, 'checkout');
+      assert.equal(coJson.data.has_selected_courses, true);
+    } finally {
+      const removedIds = new Set(db.users.filter((u) => createdEmails.includes(u.email)).map((u) => u.id));
+      db.users = db.users.filter((u) => !removedIds.has(u.id));
+      db.enrollments = db.enrollments.filter((e) => !removedIds.has(e.student_id));
+      db.notifications = db.notifications.filter((n) => !removedIds.has(n.user_id));
+    }
+  });
+
+  test('Course helping videos persist and Agent-only exact per-tier PKR commissions are computed server-side', async () => {
+    const adminToken = signSessionToken({ uid: 1, role: 'ADMIN' });
+    const stuToken = signSessionToken({ uid: 4, role: 'STUDENT' });
+    const agentUser = db.users.find((u) => u.role === 'AGENT' && u.status === 'ACTIVE');
+    assert.ok(agentUser, 'Expected seeded active agent');
+    const agentToken = signSessionToken({ uid: agentUser.id, role: 'AGENT' });
+
+    const course = db.courses[0];
+    const prevJoin = course.how_to_join_video_url;
+    const prevBen = course.benefits_toc_video_url;
+    try {
+      const upd = await fetch(`${baseUrl}/api/v1/admin/courses/${course.id}`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+        body: JSON.stringify({
+          how_to_join_video_url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+          benefits_toc_video_url: '/uploads/benefits_demo.mp4'
+        })
+      });
+      assert.equal(upd.status, 200);
+
+      // Public/Student course list exposes videos but hides agent commission
+      const pubCourses = (await (await fetch(`${baseUrl}/api/v1/courses`, {
+        headers: { Authorization: `Bearer ${stuToken}` }
+      })).json()).data.courses;
+      const pubMatch = pubCourses.find((c) => Number(c.id) === Number(course.id));
+      assert.equal(pubMatch.how_to_join_video_url, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+      assert.equal(pubMatch.benefits_toc_video_url, '/uploads/benefits_demo.mp4');
+      assert.equal(pubMatch.packages[0].agent_commission, undefined);
+
+      // Signed-in Agent sees exact per-tier PKR commission
+      const agtCourses = (await (await fetch(`${baseUrl}/api/v1/courses`, {
+        headers: { Authorization: `Bearer ${agentToken}` }
+      })).json()).data.courses;
+      const agtMatch = agtCourses.find((c) => Number(c.id) === Number(course.id));
+      for (const pkg of agtMatch.packages) {
+        assert.ok(pkg.agent_commission, 'Agent must receive per-tier commission');
+        const expected = Math.round((Number(pkg.fee_pkr) * Number(pkg.agent_commission.commission_pct)) / 100);
+        assert.equal(Number(pkg.agent_commission.fee_commission_pkr), expected);
+      }
+    } finally {
+      course.how_to_join_video_url = prevJoin;
+      course.benefits_toc_video_url = prevBen;
+    }
+
+    // Add-to-cart outside signup immediately redirects to checkout
+    const cartJs = await (await fetch(`${baseUrl}/assets/js/tgi-course-cart.js`)).text();
+    assert.ok(cartJs.includes('isOnSignupPage') && cartJs.includes('getCheckoutUrl(cid, resolvedPkgId)'));
+  });
+
+  test('Production Coupon & Promo Code system enforces course rules, % clamp, role isolation, bulk/duplicate, safe CSV export, and multi-page widgets', async () => {
+    const adminToken = signSessionToken({ uid: 1, role: 'ADMIN' });
+    const stuToken = signSessionToken({ uid: 4, role: 'STUDENT' });
+    const code = `TESTCPN${String(Date.now()).slice(-6)}`;
+    const createdIds = [];
+
+    try {
+      // Percent > 100 must clamp safely to 100%
+      const createRes = await fetch(`${baseUrl}/api/v1/admin/promotions`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+        body: JSON.stringify({
+          promo_code: code,
+          title: '=HYPERLINK("bad") Test Coupon',
+          promo_type: 'COURSE_DISCOUNT',
+          discount_kind: 'PERCENT',
+          discount_value: 150,
+          min_spend_pkr: 1000,
+          eligible_role: 'STUDENT',
+          applicable_course_ids: [1],
+          excluded_course_ids: [2],
+          per_user_limit: 2,
+          usage_limit: 10
+        })
+      });
+      assert.equal(createRes.status, 201);
+      const created = (await createRes.json()).data.promotion;
+      createdIds.push(created.id);
+      assert.equal(created.discount_value, 100, 'Percentage discount must clamp to 100');
+
+      // Course inclusion & exclusion checks on evaluate
+      const okEval = await fetch(`${baseUrl}/api/v1/promotions/evaluate`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${stuToken}`, 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+        body: JSON.stringify({ promo_code: code, amount_pkr: 10000, course_id: 1 })
+      });
+      assert.equal(okEval.status, 200);
+      assert.equal((await okEval.json()).data.net_payable_pkr, 0);
+
+      const wrongCourseEval = await fetch(`${baseUrl}/api/v1/promotions/evaluate`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${stuToken}`, 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+        body: JSON.stringify({ promo_code: code, amount_pkr: 10000, course_id: 2 })
+      });
+      assert.equal(wrongCourseEval.status, 400);
+
+      // Duplicate coupon creates paused copy with unique code
+      const dupRes = await fetch(`${baseUrl}/api/v1/admin/promotions/${created.id}/duplicate`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+        body: '{}'
+      });
+      assert.equal(dupRes.status, 201);
+      const dup = (await dupRes.json()).data.promotion;
+      createdIds.push(dup.id);
+      assert.equal(dup.is_active, 0);
+      assert.ok(dup.promo_code.startsWith(`${code}-COPY`));
+
+      // Bulk pause + reset usage
+      const bulkRes = await fetch(`${baseUrl}/api/v1/admin/promotions/bulk`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+        body: JSON.stringify({ action: 'PAUSE', ids: createdIds })
+      });
+      assert.equal(bulkRes.status, 200);
+      assert.equal((await bulkRes.json()).data.affected, createdIds.length);
+
+      // Safe CSV export neutralizes leading formula character '='
+      const expRes = await fetch(`${baseUrl}/api/v1/admin/promotions/export?format=csv`, {
+        headers: { Authorization: `Bearer ${adminToken}` }
+      });
+      assert.equal(expRes.status, 200);
+      const csv = await expRes.text();
+      assert.ok(csv.includes(`"'=HYPERLINK`), 'CSV export must guard formula prefixes');
+
+      // Agent-only coupon stays blocked from students
+      const agtCode = `AGTONLY${String(Date.now()).slice(-5)}`;
+      const agtCreate = await fetch(`${baseUrl}/api/v1/admin/promotions`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+        body: JSON.stringify({ promo_code: agtCode, title: 'Agent Only', promo_type: 'AGENT_BONUS', discount_kind: 'FIXED_PKR', discount_value: 500, eligible_role: 'AGENT' })
+      });
+      const agtPromo = (await agtCreate.json()).data.promotion;
+      createdIds.push(agtPromo.id);
+      const stuBlocked = await fetch(`${baseUrl}/api/v1/promotions/evaluate`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${stuToken}`, 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+        body: JSON.stringify({ promo_code: agtCode, amount_pkr: 10000 })
+      });
+      assert.equal(stuBlocked.status, 403);
+
+      // Admin & portal pages auto-inject coupon modules and master prompt doc exists
+      const admHtml = await (await fetch(`${baseUrl}/admin-dashboard/AdminDashboard.html`)).text();
+      assert.ok(admHtml.includes('tgi-admin-coupons.js'));
+      const coHtml = await (await fetch(`${baseUrl}/fee-checkout/FeeCheckout.html`)).text();
+      assert.ok(coHtml.includes('tgi-coupon-widget.js'));
+      const regHtml = await (await fetch(`${baseUrl}/admissions-registration/AdmissionsRegistration.html`)).text();
+      assert.ok(regHtml.includes('tgi-coupon-widget.js'));
+      assert.ok(fs.existsSync(path.resolve(process.cwd(), 'docs/COUPON_MASTER_PROMPT.md')));
+    } finally {
+      const rmSet = new Set(createdIds.map(Number));
+      db.promotions = db.promotions.filter((p) => !rmSet.has(Number(p.id)));
+    }
+  });
 });
+
+
 

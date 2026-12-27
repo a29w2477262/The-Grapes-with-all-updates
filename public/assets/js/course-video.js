@@ -39,6 +39,8 @@
       show_stars: raw.show_stars,
       feature_video_url: cleanStr(raw.feature_video_url),
       policy_video_url: cleanStr(raw.policy_video_url),
+      how_to_join_video_url: cleanStr(raw.how_to_join_video_url),
+      benefits_toc_video_url: cleanStr(raw.benefits_toc_video_url),
       packages: Array.isArray(raw.packages) ? raw.packages : []
     };
   }
@@ -129,7 +131,22 @@
   function hasAnyVideo(rawCourse) {
     const c = normalizeCourse(rawCourse);
     if (!c) return false;
-    return Boolean(parseVideoSource(c.feature_video_url) || parseVideoSource(c.policy_video_url));
+    return Boolean(
+      parseVideoSource(c.feature_video_url) ||
+      parseVideoSource(c.policy_video_url) ||
+      parseVideoSource(c.how_to_join_video_url) ||
+      parseVideoSource(c.benefits_toc_video_url)
+    );
+  }
+
+  function getFirstVideoKind(rawCourse) {
+    const c = normalizeCourse(rawCourse);
+    if (!c) return null;
+    if (parseVideoSource(c.how_to_join_video_url)) return 'join';
+    if (parseVideoSource(c.benefits_toc_video_url)) return 'benefits';
+    if (parseVideoSource(c.feature_video_url)) return 'feature';
+    if (parseVideoSource(c.policy_video_url)) return 'policy';
+    return null;
   }
 
   function mountMediaIntoStage(stage, parsed, posterUrl, autoplay) {
@@ -171,15 +188,24 @@
 
     const fvParsed = parseVideoSource(course?.feature_video_url || '');
     const pvParsed = parseVideoSource(course?.policy_video_url || '');
+    const jvParsed = parseVideoSource(course?.how_to_join_video_url || '');
+    const bvParsed = parseVideoSource(course?.benefits_toc_video_url || '');
 
-    // Hide video section cleanly for this course if neither video has been uploaded
-    if (!fvParsed && !pvParsed) {
+    const availableKinds = [
+      jvParsed ? { key: 'join', parsed: jvParsed, label: ur ? 'داخلہ کیسے لیں ویڈیو' : 'How to Join', playLabel: ur ? 'داخلہ گائیڈ ویڈیو چلائیں' : 'Play How to Join Video', activeCls: 'bg-light-primary text-light-on-primary' } : null,
+      bvParsed ? { key: 'benefits', parsed: bvParsed, label: ur ? 'فوائد اور فہرست ویڈیو' : 'Benefits & Table of Contents', playLabel: ur ? 'فوائد اور نصاب ویڈیو چلائیں' : 'Play Benefits & TOC Video', activeCls: 'bg-light-secondary text-white' } : null,
+      fvParsed ? { key: 'feature', parsed: fvParsed, label: ur ? 'فیچرز ویڈیو' : 'Features Video', playLabel: ur ? 'کورس فیچرز ویڈیو چلائیں' : 'Play Course Features Video', activeCls: 'bg-light-primary text-light-on-primary' } : null,
+      pvParsed ? { key: 'policy', parsed: pvParsed, label: ur ? 'پالیسیز ویڈیو' : 'Policies Video', playLabel: ur ? 'کورس پالیسیز ویڈیو چلائیں' : 'Play Course Policies Video', activeCls: 'bg-light-secondary text-white' } : null
+    ].filter(Boolean);
+
+    // Hide video section cleanly for this course if no videos have been uploaded
+    if (!availableKinds.length) {
       return null;
     }
 
-    let activeKind = opts.initialKind === 'policy'
-      ? (pvParsed ? 'policy' : 'feature')
-      : (fvParsed ? 'feature' : 'policy');
+    let activeKind = availableKinds.some((k) => k.key === opts.initialKind)
+      ? opts.initialKind
+      : availableKinds[0].key;
     let playerMounted = Boolean(opts.autoplay);
 
     const card = el(
@@ -199,7 +225,7 @@
     const headingTxt = el(
       'span',
       '',
-      ur ? 'کورس ویڈیو بریفنگ' : (fvParsed && pvParsed ? 'Course Features & Policies Video' : (fvParsed ? 'Course Features Video' : 'Course Policies Video'))
+      ur ? 'کورس ہیلپنگ ویڈیوز' : (availableKinds.length > 1 ? 'Course Helping & Guide Videos' : `${availableKinds[0].label} Video`)
     );
     heading.append(playLeadIcon, headingTxt);
     const sub = el(
@@ -210,13 +236,17 @@
     titleWrap.append(heading, sub);
 
     const tabRow = el('div', 'flex flex-wrap items-center gap-1.5');
-    const featBtn = el('button', '');
-    featBtn.type = 'button';
-    if (!fvParsed) featBtn.classList.add('hidden');
-    const polBtn = el('button', '');
-    polBtn.type = 'button';
-    if (!pvParsed) polBtn.classList.add('hidden');
-    tabRow.append(featBtn, polBtn);
+    const tabButtons = {};
+    availableKinds.forEach((item) => {
+      const btn = el('button', '');
+      btn.type = 'button';
+      btn.addEventListener('click', () => {
+        activeKind = item.key;
+        renderStage(playerMounted);
+      });
+      tabButtons[item.key] = btn;
+      tabRow.appendChild(btn);
+    });
 
     header.append(titleWrap, tabRow);
 
@@ -228,25 +258,17 @@
     );
 
     const renderStage = (shouldAutoplay) => {
-      if (fvParsed) {
-        featBtn.className = activeKind === 'feature'
-          ? 'inline-flex items-center gap-1 px-2.5 py-1 rounded bg-light-primary text-light-on-primary font-label text-[11px] whitespace-nowrap'
+      availableKinds.forEach((item) => {
+        const btn = tabButtons[item.key];
+        if (!btn) return;
+        btn.className = activeKind === item.key
+          ? `inline-flex items-center gap-1 px-2.5 py-1 rounded ${item.activeCls} font-label text-[11px] whitespace-nowrap`
           : 'inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white border border-light-outline-variant text-light-on-surface font-label text-[11px] whitespace-nowrap hover:bg-light-surface-container';
-        featBtn.textContent = (ur ? 'فیچرز ویڈیو' : 'Features Video') + ' ✓';
-      } else {
-        featBtn.className = 'hidden';
-      }
+        btn.textContent = `${item.label}${activeKind === item.key ? ' ✓' : ''}`;
+      });
 
-      if (pvParsed) {
-        polBtn.className = activeKind === 'policy'
-          ? 'inline-flex items-center gap-1 px-2.5 py-1 rounded bg-light-secondary text-white font-label text-[11px] whitespace-nowrap'
-          : 'inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white border border-light-outline-variant text-light-on-surface font-label text-[11px] whitespace-nowrap hover:bg-light-surface-container';
-        polBtn.textContent = (ur ? 'پالیسیز ویڈیو' : 'Policies Video') + ' ✓';
-      } else {
-        polBtn.className = 'hidden';
-      }
-
-      const selectedSource = activeKind === 'policy' ? pvParsed : fvParsed;
+      const activeItem = availableKinds.find((k) => k.key === activeKind) || availableKinds[0];
+      const selectedSource = activeItem?.parsed;
       if (!selectedSource) return;
 
       if (playerMounted || shouldAutoplay) {
@@ -272,13 +294,7 @@
       playBtn.type = 'button';
       const pIco = el('span', 'material-symbols-outlined text-[22px]', 'play_circle');
       pIco.setAttribute('aria-hidden', 'true');
-      const pTxt = el(
-        'span',
-        '',
-        activeKind === 'policy'
-          ? (ur ? 'کورس پالیسیز ویڈیو چلائیں' : 'Play Course Policies Video')
-          : (ur ? 'کورس فیچرز ویڈیو چلائیں' : 'Play Course Features Video')
-      );
+      const pTxt = el('span', '', activeItem.playLabel);
       playBtn.append(pIco, pTxt);
       playBtn.addEventListener('click', () => {
         playerMounted = true;
@@ -293,15 +309,6 @@
       posterBox.appendChild(overlay);
       stage.appendChild(posterBox);
     };
-
-    featBtn.addEventListener('click', () => {
-      activeKind = 'feature';
-      renderStage(playerMounted);
-    });
-    polBtn.addEventListener('click', () => {
-      activeKind = 'policy';
-      renderStage(playerMounted);
-    });
 
     card.append(header, stage);
 
@@ -368,7 +375,7 @@
       dialog.appendChild(topBar);
 
       const playerCard = createInlineBriefingWidget(course, {
-        initialKind: preferredKind || (course.feature_video_url ? 'feature' : 'policy'),
+        initialKind: preferredKind || getFirstVideoKind(course) || 'feature',
         autoplay: hasAnyVideo(course)
       });
       if (playerCard) dialog.appendChild(playerCard);
@@ -482,7 +489,7 @@
 
       // Embedded Video Player (only shown when at least one video is uploaded for this course)
       const videoWidget = createInlineBriefingWidget(course, {
-        initialKind: course.feature_video_url ? 'feature' : 'policy'
+        initialKind: getFirstVideoKind(course) || 'feature'
       });
       if (videoWidget) {
         dialog.appendChild(videoWidget);
@@ -546,9 +553,11 @@
           const bonusCr = ac ? Number(ac.admission_bonus_credits) : perAdmCredits;
           const totalCr = ac ? Number(ac.total_est_credits) : (bonusCr + commCr);
           const totalPkr = ac ? Number(ac.total_est_pkr) : (totalCr * creditRate);
-          const commBox = el('div', 'mt-1 p-2 rounded bg-success-container text-on-success-container text-[11px] font-mono tabular-nums flex flex-col gap-0.5');
-          commBox.appendChild(el('div', 'font-bold', `Your Agent Earning: Rs. ${totalPkr.toLocaleString()} (${totalCr} Cr)`));
-          commBox.appendChild(el('div', '', `+${bonusCr} Cr Bonus + ${commCr} Cr (${pct}% 1st-mo fee)`));
+          const commBox = el('div', 'mt-1 p-2 rounded bg-success-container/80 border border-success/30 text-on-success-container text-[11px] font-mono tabular-nums flex flex-col gap-0.5');
+          commBox.appendChild(el('div', 'font-bold', `Commission: Rs. ${commPkr.toLocaleString()} PKR (${pct}% of Rs. ${tierFee.toLocaleString()})`));
+          commBox.appendChild(el('div', '', bonusCr > 0
+            ? `+${bonusCr} Cr Bonus = Rs. ${totalPkr.toLocaleString()} PKR total (${totalCr} Cr) · On confirmed admission`
+            : 'Earned on confirmed student admission'));
           top.appendChild(commBox);
         }
 
@@ -722,22 +731,49 @@
 
         const fv = Boolean(parseVideoSource(c.feature_video_url));
         const pv = Boolean(parseVideoSource(c.policy_video_url));
-        if (fv || pv) {
-          const vidLine = [fv ? 'Features Video' : '', pv ? 'Policies Video' : ''].filter(Boolean).join(' · ');
+        const jv = Boolean(parseVideoSource(c.how_to_join_video_url));
+        const bv = Boolean(parseVideoSource(c.benefits_toc_video_url));
+        if (jv || bv || fv || pv) {
+          const vidLine = [
+            jv ? 'How to Join Video' : '',
+            bv ? 'Benefits & TOC Video' : '',
+            fv ? 'Features Video' : '',
+            pv ? 'Policies Video' : ''
+          ].filter(Boolean).join(' · ');
           meta.appendChild(el('div', 'text-[11px] mt-0.5 text-success font-medium', vidLine));
         }
         top.appendChild(meta);
 
-        const actions = el('div', 'flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-light-outline-variant');
-        if (fv || pv) {
+        const actions = el('div', 'flex flex-wrap items-center justify-between gap-1.5 pt-1.5 border-t border-light-outline-variant');
+        const vidGroup = el('div', 'flex flex-wrap items-center gap-1.5');
+        if (jv) {
+          const jBtn = el('button', 'inline-flex items-center gap-1 px-2.5 py-1 rounded bg-light-primary text-white font-label text-[11px] whitespace-nowrap hover:opacity-95');
+          jBtn.type = 'button';
+          const jIcon = el('span', 'material-symbols-outlined text-[14px]', 'help');
+          jIcon.setAttribute('aria-hidden', 'true');
+          jBtn.append(jIcon, el('span', '', ur ? 'داخلہ ویڈیو' : 'How to Join'));
+          jBtn.addEventListener('click', () => openCourseVideoModal(c, 'join'));
+          vidGroup.appendChild(jBtn);
+        }
+        if (bv) {
+          const bBtn = el('button', 'inline-flex items-center gap-1 px-2.5 py-1 rounded bg-light-secondary text-white font-label text-[11px] whitespace-nowrap hover:opacity-95');
+          bBtn.type = 'button';
+          const bIcon = el('span', 'material-symbols-outlined text-[14px]', 'menu_book');
+          bIcon.setAttribute('aria-hidden', 'true');
+          bBtn.append(bIcon, el('span', '', ur ? 'فوائد و نصاب ویڈیو' : 'Benefits & TOC'));
+          bBtn.addEventListener('click', () => openCourseVideoModal(c, 'benefits'));
+          vidGroup.appendChild(bBtn);
+        }
+        if (!jv && !bv && (fv || pv)) {
           const playBtn = el('button', 'inline-flex items-center gap-1 px-2.5 py-1 rounded bg-light-secondary text-white font-label text-[11px] whitespace-nowrap hover:opacity-95');
           playBtn.type = 'button';
           const pIcon = el('span', 'material-symbols-outlined text-[15px]', 'play_circle');
           pIcon.setAttribute('aria-hidden', 'true');
           playBtn.append(pIcon, el('span', '', ur ? 'ویڈیو چلائیں' : 'Play Video'));
           playBtn.addEventListener('click', () => openCourseVideoModal(c, fv ? 'feature' : 'policy'));
-          actions.appendChild(playBtn);
+          vidGroup.appendChild(playBtn);
         }
+        if (vidGroup.childNodes.length) actions.appendChild(vidGroup);
 
         const pkgBtn = el('button', 'px-2.5 py-1 rounded bg-white border border-light-outline-variant text-light-primary font-label text-[11px] whitespace-nowrap hover:bg-light-primary hover:text-white ms-auto', ur ? 'پیکیجز دیکھیں' : 'View Packages');
         pkgBtn.type = 'button';
@@ -779,6 +815,7 @@
   window.TGICourseVideo = {
     parseVideoSource,
     hasAnyVideo,
+    getFirstVideoKind,
     createInlineBriefingWidget,
     openCourseVideoModal,
     openCoursePackageViewer,

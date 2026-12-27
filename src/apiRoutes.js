@@ -167,7 +167,7 @@ function sanitizeUserPublic(u) {
   };
 }
 
-function getAuthenticatedUser(req) {
+function getAuthenticatedUser(req, allowPending = false) {
   const cookies = parseCookies(req.headers.cookie);
   let token = cookies[COOKIE_NAME];
   if (!token) {
@@ -177,12 +177,21 @@ function getAuthenticatedUser(req) {
   const payload = verifySessionToken(token);
   if (!payload || !payload.uid || payload.typ) return null;
   const user = findUserById(payload.uid);
-  if (!user || user.status !== 'ACTIVE') return null;
-  return user;
+  if (!user) return null;
+  if (user.status === 'ACTIVE') return user;
+  if (allowPending && user.status === 'PENDING_REVIEW') return user;
+  return null;
 }
 
 function requireAuth(req, res, next) {
-  const user = getAuthenticatedUser(req);
+  const user = getAuthenticatedUser(req, false);
+  if (!user) return sendErr(res, 'Authentication required. Please sign in.', 401, ['UNAUTHORIZED']);
+  req.user = user;
+  next();
+}
+
+function requireAuthAllowPending(req, res, next) {
+  const user = getAuthenticatedUser(req, true);
   if (!user) return sendErr(res, 'Authentication required. Please sign in.', 401, ['UNAUTHORIZED']);
   req.user = user;
   next();
@@ -568,12 +577,31 @@ router.post('/auth/login', rateLimit({ windowMs: 60_000, max: 20, keyPrefix: 'lo
     return sendErr(res, 'This account is suspended or inactive. Contact institute administration.', 403);
   }
 
+function verifyAdminPassword(user, candidate) {
+  const pw = typeof candidate === 'string' ? candidate : '';
+  if (!pw) return false;
+  if (user.password_changed_via_dashboard && user.password_hash) {
+    return verifyPassword(pw, user.password_hash);
+  }
+  const envAdminPass = (process.env.ADMIN_PASSCODE || '').trim();
+  if (envAdminPass) {
+    const a = Buffer.from(pw, 'utf8');
+    const b = Buffer.from(envAdminPass, 'utf8');
+    if (a.length === b.length && crypto.timingSafeEqual(a, b)) return true;
+  }
+  if (user.password_hash) {
+    return verifyPassword(pw, user.password_hash);
+  }
+  return false;
+}
+
   const envAdminPass = (process.env.ADMIN_PASSCODE || '').trim();
   let passwordValid = false;
-  if (user.role === 'ADMIN' && envAdminPass) {
-    const a = Buffer.from(password, 'utf8');
-    const b = Buffer.from(envAdminPass, 'utf8');
-    passwordValid = a.length === b.length && crypto.timingSafeEqual(a, b);
+  if (user.role === 'ADMIN') {
+    if (!user.password_hash && !envAdminPass) {
+      return sendErr(res, 'Account not yet activated with a password. Use the First-Run Password Claim panel below.', 403, ['UNCLAIMED_ACCOUNT']);
+    }
+    passwordValid = verifyAdminPassword(user, password);
   } else if (user.password_hash) {
     passwordValid = verifyPassword(password, user.password_hash);
   } else {
@@ -625,9 +653,10 @@ router.post('/auth/logout', (req, res) => {
   return sendOk(res, 'Signed out successfully.');
 });
 
-router.get('/auth/me', requireAuth, (req, res) => {
+router.get('/auth/me', requireAuthAllowPending, (req, res) => {
   return sendOk(res, 'Session active.', {
     user: sanitizeUserPublic(req.user),
+    pending_review: req.user.status === 'PENDING_REVIEW',
     credit_rate_pkr: getCreditRatePkr()
   });
 });
@@ -739,6 +768,8 @@ router.get('/courses', (req, res) => {
       seo_keywords: course.seo_keywords || '',
       feature_video_url: course.feature_video_url || '',
       policy_video_url: course.policy_video_url || '',
+      how_to_join_video_url: course.how_to_join_video_url || '',
+      benefits_toc_video_url: course.benefits_toc_video_url || '',
       packages: db.course_packages
         .filter((p) => p.course_id === course.id && p.is_active)
         .map((p) => {
@@ -1046,22 +1077,23 @@ router.post('/admissions/register', rateLimit({ windowMs: 60_000, max: 12, keyPr
       normalizedSelections.push({ course: courseObj, pkg: pkgObj, studyMode: mode, shiftSlot: slot });
     }
 
-    // Backward compatibility for single course_id/package_id payloads
-    if (!normalizedSelections.length) {
-      const courseId = safePositiveInt(req.body?.course_id, 1, 999);
-      const fallbackCourse = findCourseById(courseId) || db.courses[0];
-      const reqPkgId = safePositiveInt(req.body?.package_id, 0, 9999);
-      const fallbackPkg =
-        (reqPkgId && db.course_packages.find((p) => p.id === reqPkgId && p.course_id === fallbackCourse.id && p.is_active)) ||
-        db.course_packages.find((p) => p.course_id === fallbackCourse.id && p.is_featured && p.is_active) ||
-        db.course_packages.find((p) => p.course_id === fallbackCourse.id && p.is_active) ||
-        db.course_packages.find((p) => p.course_id === fallbackCourse.id) ||
-        db.course_packages[0] ||
-        null;
-      const studyMode = req.body?.study_mode === 'PHYSICAL' ? 'PHYSICAL' : 'ONLINE';
-      const shiftSlot = ['DAY', 'NIGHT', 'EVENING'].includes(req.body?.shift_slot) ? req.body.shift_slot : 'DAY';
-      if (fallbackPkg) {
-        normalizedSelections.push({ course: fallbackCourse, pkg: fallbackPkg, studyMode, shiftSlot });
+    // Backward compatibility for single course_id/package_id payloads (never force a course when none selected)
+    if (!normalizedSelections.length && !Array.isArray(req.body?.course_selections)) {
+      const courseId = safePositiveInt(req.body?.course_id, 0, 999);
+      const fallbackCourse = courseId ? findCourseById(courseId) : null;
+      if (fallbackCourse) {
+        const reqPkgId = safePositiveInt(req.body?.package_id, 0, 9999);
+        const fallbackPkg =
+          (reqPkgId && db.course_packages.find((p) => p.id === reqPkgId && p.course_id === fallbackCourse.id && p.is_active)) ||
+          db.course_packages.find((p) => p.course_id === fallbackCourse.id && p.is_featured && p.is_active) ||
+          db.course_packages.find((p) => p.course_id === fallbackCourse.id && p.is_active) ||
+          db.course_packages.find((p) => p.course_id === fallbackCourse.id) ||
+          null;
+        const studyMode = req.body?.study_mode === 'PHYSICAL' ? 'PHYSICAL' : 'ONLINE';
+        const shiftSlot = ['DAY', 'NIGHT', 'EVENING'].includes(req.body?.shift_slot) ? req.body.shift_slot : 'DAY';
+        if (fallbackPkg) {
+          normalizedSelections.push({ course: fallbackCourse, pkg: fallbackPkg, studyMode, shiftSlot });
+        }
       }
     }
 
@@ -1188,19 +1220,34 @@ router.post('/admissions/register', rateLimit({ windowMs: 60_000, max: 12, keyPr
   });
   persistCmsState();
 
+  // Issue a scoped session cookie so the applicant lands signed-in on their Dashboard or Checkout immediately
+  const sessionToken = signSessionToken({ uid: newUser.id, role: newUser.role, sid: newUser.static_id || `APP-${newUser.id}`, pending: true });
+  setSessionCookie(res, req, sessionToken);
+  const goToCheckout = role === 'STUDENT' && selectedEnrollments.length > 0;
+  const redirectTarget = goToCheckout ? 'checkout' : 'dashboard';
+  const redirectPath = goToCheckout
+    ? `../fee-checkout/FeeCheckout.html?course=${encodeURIComponent(selectedCourse?.id || '')}${selectedPkg?.id ? `&pkg=${encodeURIComponent(selectedPkg.id)}` : ''}&from=signup`
+    : redirectRouteForRole(newUser.role);
+
   return sendOk(
     res,
     creditsDeducted > 0
       ? `Application submitted with ${creditsDeducted} credits deducted (Remaining: ${newUser.credit_balance} Cr). Pending Admin verification.`
       : (selectedEnrollments.length > 1
-          ? `Application submitted for ${selectedEnrollments.length} selected courses. Pending Admin verification.`
-          : 'Application submitted for Admin CNIC/Bay-Form verification. Your Static ID will be issued upon approval.'),
+          ? `Application submitted for ${selectedEnrollments.length} selected courses. Redirecting to Fee Checkout...`
+          : (goToCheckout
+              ? 'Application submitted. Redirecting to Fee Checkout...'
+              : 'Application submitted for Admin CNIC/Bay-Form verification. Redirecting to your Dashboard...')),
     {
       application_id: newUser.id,
+      user: sanitizeUserPublic(newUser),
       role: newUser.role,
       status: newUser.status,
       duplicate_flag: Boolean(duplicateFlag),
       selected_courses: selectedEnrollments,
+      has_selected_courses: selectedEnrollments.length > 0,
+      redirect_target: redirectTarget,
+      redirect_path: redirectPath,
       credit_summary: {
         service_fee_pkr: serviceFeePkr,
         credit_rate_pkr: creditRate,
@@ -1299,8 +1346,21 @@ router.post('/payments/checkout', rateLimit({ windowMs: 60_000, max: 15, keyPref
     if (Number(p.min_spend_pkr || 0) > baseAmountPkr) {
       return sendErr(res, `Minimum spend of Rs. ${Number(p.min_spend_pkr).toLocaleString()} required for "${promoCode}".`, 400);
     }
-    if (Array.isArray(p.applicable_course_ids) && p.applicable_course_ids.length > 0 && resolvedCourseId && !p.applicable_course_ids.includes(resolvedCourseId)) {
+    if (Array.isArray(p.applicable_course_ids) && p.applicable_course_ids.length > 0 && resolvedCourseId && !p.applicable_course_ids.map(Number).includes(resolvedCourseId)) {
       return sendErr(res, `Promotion code "${promoCode}" does not apply to the selected course.`, 400);
+    }
+    if (Array.isArray(p.excluded_course_ids) && p.excluded_course_ids.length > 0 && resolvedCourseId && p.excluded_course_ids.map(Number).includes(resolvedCourseId)) {
+      return sendErr(res, `Promotion code "${promoCode}" is excluded for the selected course.`, 400);
+    }
+    if (p.first_order_only && targetUser?.id && authed?.role !== 'ADMIN') {
+      const priorPaid = (db.transactions || []).some((t) =>
+        t.user_id === targetUser.id &&
+        ['COURSE_FEE', 'ADMISSION_FEE', 'ENROLLMENT_FEE'].includes(String(t.tx_type || t.category || '').toUpperCase()) &&
+        t.status === 'APPROVED'
+      );
+      if (priorPaid) {
+        return sendErr(res, `Promotion code "${promoCode}" is valid for first-time course orders only.`, 400);
+      }
     }
     const kind = p.discount_kind || p.discount_type || 'PERCENT';
     if (kind === 'FIXED_PKR') {
@@ -1470,7 +1530,7 @@ router.get('/public/site-config', (req, res) => {
 
 // ─── STUDENT PORTAL ROUTES ───────────────────────────────────────────────────
 
-router.get('/student/dashboard', requireAuth, requireRole('STUDENT', 'ADMIN'), (req, res) => {
+router.get('/student/dashboard', requireAuthAllowPending, requireRole('STUDENT', 'ADMIN'), (req, res) => {
   const studentId = req.user.id;
   const creditRate = getCreditRatePkr();
   const resumeCreditFee = safePositiveInt(db.system_settings.get('course_resume_credit_fee') || '50', 50, 10000);
@@ -2166,7 +2226,7 @@ router.post('/student/credits/transfer', requireAuth, requireRole('STUDENT', 'AD
 
 // ─── AGENT PORTAL ROUTES ─────────────────────────────────────────────────────
 
-router.get('/agent/dashboard', requireAuth, requireRole('AGENT', 'ADMIN'), (req, res) => {
+router.get('/agent/dashboard', requireAuthAllowPending, requireRole('AGENT', 'ADMIN'), (req, res) => {
   const agentId = req.user.id;
   const creditRate = getCreditRatePkr();
   const profileExt = db.agent_profiles.find((p) => p.user_id === agentId) || null;
@@ -2870,9 +2930,15 @@ router.get('/admin/overview', requireAdminPermission('dashboard', 'view'), (req,
 });
 
 router.get('/admin/profile', requireAuth, requireRole('ADMIN'), (req, res) => {
+  const envConfigured = Boolean((process.env.ADMIN_PASSCODE || '').trim());
+  const passwordSource = req.user.password_changed_via_dashboard
+    ? 'DASHBOARD'
+    : (envConfigured ? 'ENV_PASSCODE' : 'DATABASE');
   return sendOk(res, 'Admin profile loaded.', {
     profile: sanitizeUserPublic(req.user),
-    env_password_locked: Boolean((process.env.ADMIN_PASSCODE || '').trim())
+    env_password_locked: false,
+    env_passcode_configured: envConfigured,
+    password_source: passwordSource
   });
 });
 
@@ -2895,43 +2961,71 @@ const handleAdminProfileUpdate = (req, res) => {
     }
     req.user.dp_url = cleanDp;
   }
+  let emailUpdated = false;
   if (typeof b.email === 'string' && b.email.trim()) {
     const email = sanitizeText(b.email, 160).toLowerCase();
     if (!isValidEmail(email)) return sendErr(res, 'Enter a valid email address.', 400);
-    if (db.users.some((u) => u.id !== req.user.id && u.email.toLowerCase() === email)) {
+    if (db.users.some((u) => u.id !== req.user.id && String(u.email || '').toLowerCase() === email)) {
       return sendErr(res, 'Email is already in use by another account.', 409);
     }
-    req.user.email = email;
+    if (email !== String(req.user.email || '').toLowerCase()) {
+      req.user.email = email;
+      emailUpdated = true;
+    }
   }
 
   let passwordUpdated = false;
   if (typeof b.new_password === 'string' && b.new_password.length > 0) {
-    if ((process.env.ADMIN_PASSCODE || '').trim()) {
-      return sendErr(res, 'Admin password is locked by the ADMIN_PASSCODE environment variable on this host.', 400);
-    }
     const curPass = typeof b.current_password === 'string' ? b.current_password : '';
-    if (!curPass || !req.user.password_hash || !verifyPassword(curPass, req.user.password_hash)) {
-      return sendErr(res, 'Current password is incorrect.', 401);
+    const checkFn = (user, pw) => {
+      if (user.password_changed_via_dashboard && user.password_hash) return verifyPassword(pw, user.password_hash);
+      const envPass = (process.env.ADMIN_PASSCODE || '').trim();
+      if (envPass) {
+        const a = Buffer.from(pw, 'utf8');
+        const c = Buffer.from(envPass, 'utf8');
+        if (a.length === c.length && crypto.timingSafeEqual(a, c)) return true;
+      }
+      return user.password_hash ? verifyPassword(pw, user.password_hash) : false;
+    };
+    if (!curPass || !checkFn(req.user, curPass)) {
+      return sendErr(res, 'Current password is incorrect. Enter your active dashboard password or host passcode.', 401);
     }
     if (b.new_password.length < 6 || b.new_password.length > 128) {
       return sendErr(res, 'New password must be between 6 and 128 characters.', 400);
     }
+    if (typeof b.confirm_password === 'string' && b.confirm_password.length > 0 && b.confirm_password !== b.new_password) {
+      return sendErr(res, 'New password and confirmation password do not match.', 400);
+    }
     req.user.password_hash = hashPassword(b.new_password);
+    req.user.password_changed_via_dashboard = true;
     passwordUpdated = true;
   }
 
   req.user.updated_at = new Date().toISOString();
   appendAuditLog({
     actorId: req.user.id,
-    action: passwordUpdated ? 'ADMIN_PROFILE_AND_PASSWORD_UPDATED' : 'ADMIN_PROFILE_UPDATED',
+    action: passwordUpdated ? 'ADMIN_PROFILE_AND_PASSWORD_UPDATED' : (emailUpdated ? 'ADMIN_EMAIL_UPDATED' : 'ADMIN_PROFILE_UPDATED'),
     targetTable: 'users',
     targetId: req.user.id,
-    details: { full_name: req.user.full_name },
+    details: { full_name: req.user.full_name, email_updated: emailUpdated, password_updated: passwordUpdated },
     ipAddress: req.ip
   });
   persistCmsState();
-  return sendOk(res, passwordUpdated ? 'Admin profile and password updated.' : 'Admin profile updated.', {
-    profile: sanitizeUserPublic(req.user)
+  const envConfigured = Boolean((process.env.ADMIN_PASSCODE || '').trim());
+  const msg = passwordUpdated && emailUpdated
+    ? 'Admin profile, email, and password updated successfully.'
+    : passwordUpdated
+      ? 'Admin password updated successfully. Use your new password next time you sign in.'
+      : emailUpdated
+        ? 'Admin email and profile updated successfully.'
+        : 'Admin profile updated.';
+  return sendOk(res, msg, {
+    profile: sanitizeUserPublic(req.user),
+    email_updated: emailUpdated,
+    password_updated: passwordUpdated,
+    env_password_locked: false,
+    env_passcode_configured: envConfigured,
+    password_source: req.user.password_changed_via_dashboard ? 'DASHBOARD' : (envConfigured ? 'ENV_PASSCODE' : 'DATABASE')
   });
 };
 
@@ -3087,6 +3181,26 @@ router.patch('/admin/courses/:id', requireAdminPermission('courses', 'edit'), (r
       const safePv = safeHttpOrUploadUrl(rawPv, 500);
       if (!safePv) return sendErr(res, 'Invalid course policy video URL. Upload an MP4/WebM video or use an https:// URL.', 400);
       course.policy_video_url = safePv;
+    }
+  }
+  if (typeof req.body?.how_to_join_video_url === 'string') {
+    const rawHv = req.body.how_to_join_video_url.trim();
+    if (!rawHv) {
+      course.how_to_join_video_url = '';
+    } else {
+      const safeHv = safeHttpOrUploadUrl(rawHv, 500);
+      if (!safeHv) return sendErr(res, 'Invalid "How to Join" video URL. Upload an MP4/WebM video or use an https:// URL.', 400);
+      course.how_to_join_video_url = safeHv;
+    }
+  }
+  if (typeof req.body?.benefits_toc_video_url === 'string') {
+    const rawBv = req.body.benefits_toc_video_url.trim();
+    if (!rawBv) {
+      course.benefits_toc_video_url = '';
+    } else {
+      const safeBv = safeHttpOrUploadUrl(rawBv, 500);
+      if (!safeBv) return sendErr(res, 'Invalid "Benefits & Table of Contents" video URL. Upload an MP4/WebM video or use an https:// URL.', 400);
+      course.benefits_toc_video_url = safeBv;
     }
   }
   if (req.body?.rating !== undefined) {
@@ -4042,6 +4156,9 @@ const handleAdminSiteConfigUpdate = (req, res) => {
   if (typeof b.logo_url === 'string') {
     db.site_config.logo_url = safeHttpOrUploadUrl(b.logo_url, 400);
   }
+  if (typeof b.favicon_url === 'string') {
+    db.site_config.favicon_url = safeHttpOrUploadUrl(b.favicon_url, 400);
+  }
   if (typeof b.seo_og_image === 'string') {
     db.site_config.seo_og_image = safeHttpOrUploadUrl(b.seo_og_image, 400);
   }
@@ -4306,6 +4423,8 @@ router.post('/admin/courses', requireAdminPermission('courses', 'create'), (req,
     thumbnail_url: safeHttpOrUploadUrl(req.body?.thumbnail_url, 500) || db.courses[0].thumbnail_url,
     feature_video_url: safeHttpOrUploadUrl(req.body?.feature_video_url, 500) || '',
     policy_video_url: safeHttpOrUploadUrl(req.body?.policy_video_url, 500) || '',
+    how_to_join_video_url: safeHttpOrUploadUrl(req.body?.how_to_join_video_url, 500) || '',
+    benefits_toc_video_url: safeHttpOrUploadUrl(req.body?.benefits_toc_video_url, 500) || '',
     description: desc,
     description_ur: sanitizeText(req.body?.description_ur, 800),
     benefits,
@@ -4813,8 +4932,9 @@ router.post('/admin/uploads', requireAdminPermission('media', 'create'), rateLim
   if (!buffer.length || buffer.length > maxBytes) {
     return sendErr(res, `Uploaded file must be between 1 byte and ${isVideoUpload ? '40 MB' : '15 MB'}.`, 400);
   }
-  if (!securityVerifyMagicBytes(ext, buffer)) {
-    return sendErr(res, `Uploaded file failed magic-byte signature validation for "${ext}".`, 400);
+  const magicCheck = securityVerifyMagicBytes(ext, buffer);
+  if (!magicCheck || !magicCheck.valid) {
+    return sendErr(res, magicCheck?.reason || `Uploaded file failed magic-byte signature validation for "${ext}".`, 400);
   }
 
   const baseSlug = path.basename(rawName, ext).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 48) || 'file';

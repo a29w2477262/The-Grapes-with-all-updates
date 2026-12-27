@@ -2414,7 +2414,11 @@
       "credit_cost": 500,
       "base_salary_pkr": 10000,
       "commission_pct": 5,
-      "is_active": 1
+      "is_active": 1,
+      "thumbnail_url": "/assets/images/agent-offer-starter.jpg",
+      "badge": "Best for Beginners",
+      "tagline": "Start earning steady monthly income with 4 admissions.",
+      "description": "Ideal for new education partners launching their student referral network."
     },
     {
       "id": 2,
@@ -2423,7 +2427,11 @@
       "credit_cost": 900,
       "base_salary_pkr": 22000,
       "commission_pct": 6,
-      "is_active": 1
+      "is_active": 1,
+      "thumbnail_url": "/assets/images/agent-offer-growth.jpg",
+      "badge": "Most Popular",
+      "tagline": "Double your base salary and unlock 6% bonus commission.",
+      "description": "Built for active agents and counselors closing 8+ admissions each month."
     },
     {
       "id": 3,
@@ -2432,7 +2440,11 @@
       "credit_cost": 1500,
       "base_salary_pkr": 45000,
       "commission_pct": 8,
-      "is_active": 1
+      "is_active": 1,
+      "thumbnail_url": "/assets/images/agent-offer-pro.jpg",
+      "badge": "Top Tier Partner",
+      "tagline": "Maximum salary plus 8% commission for high-volume agencies.",
+      "description": "Designed for established teams and training partners bringing 15+ students/month."
     }
   ],
   "agent_target_subscriptions": [
@@ -3108,7 +3120,7 @@
       "low_balance_alert": false,
       "frozen_on_pause": false,
       "status": "PAID_IN_FULL",
-      "updated_at": "2026-12-24T17:47:39.055Z"
+      "updated_at": "2026-12-27T05:49:47.356Z"
     },
     {
       "prepaid_weeks": 2,
@@ -3520,6 +3532,60 @@
   ],
   "outstanding_obligations": [],
   "billing_job_runs": [
+    {
+      "id": 20,
+      "run_code": "BRUN-1021",
+      "trigger_source": "SCHEDULER",
+      "status": "COMPLETED",
+      "summary_json": {
+        "trigger_source": "SCHEDULER",
+        "as_of_date": "2026-12-27",
+        "course_deductions": 0,
+        "course_holds": 0,
+        "service_renewals": 0,
+        "service_holds": 0,
+        "low_balance_alerts": 0,
+        "errors": []
+      },
+      "started_at": "2026-12-27T05:49:47.356Z",
+      "completed_at": "2026-12-27T05:49:47.356Z"
+    },
+    {
+      "id": 19,
+      "run_code": "BRUN-1020",
+      "trigger_source": "SCHEDULER",
+      "status": "COMPLETED",
+      "summary_json": {
+        "trigger_source": "SCHEDULER",
+        "as_of_date": "2026-12-27",
+        "course_deductions": 0,
+        "course_holds": 0,
+        "service_renewals": 0,
+        "service_holds": 0,
+        "low_balance_alerts": 0,
+        "errors": []
+      },
+      "started_at": "2026-12-27T05:44:47.356Z",
+      "completed_at": "2026-12-27T05:44:47.356Z"
+    },
+    {
+      "id": 18,
+      "run_code": "BRUN-1019",
+      "trigger_source": "SCHEDULER",
+      "status": "COMPLETED",
+      "summary_json": {
+        "trigger_source": "SCHEDULER",
+        "as_of_date": "2026-12-27",
+        "course_deductions": 0,
+        "course_holds": 0,
+        "service_renewals": 0,
+        "service_holds": 0,
+        "low_balance_alerts": 0,
+        "errors": []
+      },
+      "started_at": "2026-12-27T05:39:47.355Z",
+      "completed_at": "2026-12-27T05:39:47.356Z"
+    },
     {
       "id": 17,
       "run_code": "BRUN-1018",
@@ -4751,7 +4817,7 @@
     "serviceTx": 1,
     "ledger": 3,
     "obligation": 1,
-    "billingRun": 18,
+    "billingRun": 21,
     "chatConv": 1,
     "chatMsg": 1,
     "chatbotFaq": 16,

@@ -1268,7 +1268,8 @@ router.post('/admin/crud/:collection', verifySameOriginMutation, checkCollection
       if (pw.length > 0 && pw.length < 6) {
         return sendErr(res, 'Password must be at least 6 characters.', 400);
       }
-      newRec.password_hash = hashPassword(pw || 'TempPass123!');
+      newRec.password_hash = pw ? hashPassword(pw) : null;
+      if (pw && newRec.role === 'ADMIN') newRec.password_changed_via_dashboard = true;
       newRec.created_at = new Date().toISOString();
       newRec.updated_at = new Date().toISOString();
       if (newRec.role === 'ADMIN' && !hasAdminPermission(req.user, '*')) {
@@ -1329,10 +1330,14 @@ router.patch('/admin/crud/:collection/:id', verifySameOriginMutation, checkColle
         body.email = email;
       }
       if (typeof body.new_password === 'string' && body.new_password.trim().length > 0) {
+        if (record.role === 'ADMIN' && !hasAdminPermission(req.user, '*')) {
+          return sendErr(res, 'Only Super Admin can reset or change an Admin password.', 403);
+        }
         if (body.new_password.length < 6) {
           return sendErr(res, 'New password must be at least 6 characters.', 400);
         }
         record.password_hash = hashPassword(body.new_password);
+        if (record.role === 'ADMIN') record.password_changed_via_dashboard = true;
         changedKeys.push('password');
       }
     }
