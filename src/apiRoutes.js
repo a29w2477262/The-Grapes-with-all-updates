@@ -517,6 +517,7 @@ router.get('/auth/bootstrap-status', (_req, res) => {
   return sendOk(res, 'Bootstrap status loaded', {
     env_admin_configured: Boolean(envAdminPass),
     admin_claimed: adminClaimed,
+    admin_setup_required: !adminClaimed,
     admin_account: adminUser && !adminClaimed ? {
       static_id: adminUser.static_id,
       email: adminUser.email,
@@ -549,7 +550,32 @@ router.post('/auth/claim-account', rateLimit({ windowMs: 60_000, max: 15, keyPre
   if (target.password_hash) {
     return sendErr(res, 'This account has already been claimed. Please sign in normally.', 409);
   }
-  const result = claimAccountPassword(identifier, password);
+
+  let profileUpdated = false;
+  if (target.role === 'ADMIN') {
+    const rawName = typeof req.body?.full_name === 'string' ? sanitizeText(req.body.full_name, 120) : '';
+    const rawEmail = typeof req.body?.email === 'string' ? sanitizeText(req.body.email, 160).toLowerCase() : '';
+    const rawPhone = typeof req.body?.phone === 'string' ? sanitizeText(req.body.phone, 32) : '';
+    if (rawEmail) {
+      if (!isValidEmail(rawEmail)) return sendErr(res, 'Provide a valid administrator email address.', 400);
+      const conflict = db.users.some((u) => u.id !== target.id && String(u.email || '').toLowerCase() === rawEmail);
+      if (conflict) return sendErr(res, 'That email address is already linked to another account.', 409);
+      target.email = rawEmail;
+      profileUpdated = true;
+    }
+    if (rawName && rawName.length >= 2) {
+      target.full_name = rawName;
+      profileUpdated = true;
+    }
+    if (rawPhone) {
+      target.phone = rawPhone;
+      profileUpdated = true;
+    }
+    if (!target.admin_role_key) target.admin_role_key = 'SUPER_ADMIN';
+    if (profileUpdated) target.updated_at = new Date().toISOString();
+  }
+
+  const result = claimAccountPassword(target.static_id || target.email || identifier, password);
   if (!result.ok) return sendErr(res, result.error, 400);
 
   const token = signSessionToken({ uid: target.id, role: target.role, sid: target.static_id });
@@ -559,7 +585,7 @@ router.post('/auth/claim-account', rateLimit({ windowMs: 60_000, max: 15, keyPre
     action: 'FIRST_RUN_ACCOUNT_CLAIM',
     targetTable: 'users',
     targetId: target.id,
-    details: { role: target.role, static_id: target.static_id },
+    details: { role: target.role, static_id: target.static_id, profile_updated: profileUpdated },
     ipAddress: req.ip
   });
   persistCmsState();
