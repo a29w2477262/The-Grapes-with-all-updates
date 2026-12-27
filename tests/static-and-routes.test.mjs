@@ -1616,6 +1616,250 @@ describe('Static Asset Versioning, Security Headers, Health & TGIApi Contracts',
       db.promotions = db.promotions.filter((p) => !rmSet.has(Number(p.id)));
     }
   });
+
+  test('Login pages hide hosted-domain/demo banners and bootstrap-status omits internal hostname and non-admin emails', async () => {
+    for (const pg of ['/login/Login.html', '/login-mobile/LoginMobile.html']) {
+      const html = await (await fetch(`${baseUrl}${pg}`)).text();
+      assert.ok(!html.includes('securityModeBanner'), `${pg} must not contain securityModeBanner`);
+      assert.ok(!html.includes('Hosted Domain'), `${pg} must not show Hosted Domain text`);
+    }
+    const apiClient = await (await fetch(`${baseUrl}/assets/js/api-client.js`)).text();
+    assert.ok(!apiClient.includes('Hosted Domain ('));
+    assert.ok(!apiClient.includes('Other Unclaimed Preview Accounts'));
+
+    const bsRes = await fetch(`${baseUrl}/api/v1/auth/bootstrap-status`);
+    assert.equal(bsRes.status, 200);
+    const bs = (await bsRes.json()).data;
+    assert.equal(bs.claimable_accounts, undefined, 'Must not expose non-admin unclaimed accounts publicly');
+    assert.equal(bs.security?.hostname, undefined, 'Must not expose internal hostname publicly');
+  });
+
+  test('Agent free default, 2nd same-identity credit fee, Admin policies/offers/tabs CRUD, and public Apply for Credits work end-to-end', async () => {
+    const adminToken = signSessionToken({ uid: 1, role: 'ADMIN' });
+    const stuToken = signSessionToken({ uid: 4, role: 'STUDENT' });
+
+    // RBAC protection on admin policy endpoints
+    assert.equal((await fetch(`${baseUrl}/api/v1/admin/policies`)).status, 401);
+    assert.equal((await fetch(`${baseUrl}/api/v1/admin/policies`, {
+      headers: { Authorization: `Bearer ${stuToken}` }
+    })).status, 403);
+
+    // Public credits info + ApplyCredits page + Admin Offers/Policies JS injection
+    const pubInfoRes = await fetch(`${baseUrl}/api/v1/credits/public-info`);
+    assert.equal(pubInfoRes.status, 200);
+    const pubInfo = (await pubInfoRes.json()).data;
+    assert.ok(pubInfo.credit_rate_pkr > 0);
+    assert.ok(Array.isArray(pubInfo.payment_methods));
+
+    const acPage = await fetch(`${baseUrl}/apply-credits/ApplyCredits.html`);
+    assert.equal(acPage.status, 200);
+    assert.ok((await acPage.text()).includes('Apply for Account Credits'));
+
+    const admHtml = await (await fetch(`${baseUrl}/admin-dashboard/AdminDashboard.html`)).text();
+    assert.ok(admHtml.includes('tgi-admin-offers-policies.js'));
+
+    // Public Apply for Credits enforces server-computed credit math (ignores client credits) & rejects duplicate TID
+    const uniqueTid = `PUB-TID-${Date.now()}`;
+    const validMethodId = pubInfo.payment_methods[0]?.id || 1;
+    const applyRes = await fetch(`${baseUrl}/api/v1/credits/apply`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+      body: JSON.stringify({
+        applicant_name: 'Outside Applicant',
+        email_or_id: 'does-not-exist-test@example.com',
+        phone: '03001112233',
+        amount_pkr: 1000,
+        credits_delta: 999999,
+        credits: 999999,
+        payment_method_id: validMethodId,
+        tx_reference: uniqueTid
+      })
+    });
+    assert.equal(applyRes.status, 201);
+    const applied = (await applyRes.json()).data;
+    assert.equal(applied.credits_requested, Math.floor(1000 / pubInfo.credit_rate_pkr), 'Server must compute credits from amount_pkr');
+    assert.equal(applied.status, 'PENDING');
+
+    const dupApply = await fetch(`${baseUrl}/api/v1/credits/apply`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+      body: JSON.stringify({
+        applicant_name: 'Outside Applicant',
+        email_or_id: 'does-not-exist-test@example.com',
+        amount_pkr: 500,
+        payment_method_id: validMethodId,
+        tx_reference: uniqueTid
+      })
+    });
+    assert.equal(dupApply.status, 409, 'Duplicate transaction reference must be rejected');
+
+    // Update policy & ensure 1st Agent signup = FREE, 2nd same-identity requires Credits
+    const savedFee = db.system_settings.get('agent_second_account_credit_fee');
+    const savedFree = db.system_settings.get('agent_default_signup_free');
+    const savedAllow = db.system_settings.get('allow_same_identity_second_account');
+    const testCnic = `36103-${String(Date.now()).slice(-7)}-1`;
+    const createdUserIds = [];
+    let createdPkgId = null;
+    let dupPkgId = null;
+    try {
+      const patchPol = await fetch(`${baseUrl}/api/v1/admin/policies`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+        body: JSON.stringify({
+          agent_default_signup_free: true,
+          allow_same_identity_second_account: true,
+          agent_second_account_credit_fee: 50
+        })
+      });
+      assert.equal(patchPol.status, 200);
+      assert.equal((await patchPol.json()).data.agent_second_account_credit_fee, 50);
+
+      // 1st Agent signup with this CNIC is FREE
+      const email1 = `agt1-${Date.now()}@example.com`;
+      const reg1 = await fetch(`${baseUrl}/api/v1/admissions/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+        body: JSON.stringify({
+          role: 'AGENT',
+          doc_type: 'CNIC',
+          doc_number: testCnic,
+          full_name: 'First Free Agent',
+          father_name: 'Test Father',
+          gender: 'Male',
+          dob: '1995-01-01',
+          email: email1,
+          phone: '03001234561',
+          whatsapp: '03001234561',
+          address: 'Main Road',
+          city: 'Lahore',
+          province: 'Punjab',
+          country: 'Pakistan',
+          password: 'StrongPassword123',
+          confirm_password: 'StrongPassword123',
+          terms_accepted: true,
+          photo_name: 'photo.jpg',
+          front_name: 'front.jpg',
+          back_name: 'back.jpg'
+        })
+      });
+      assert.equal(reg1.status, 201);
+      const reg1Data = (await reg1.json()).data;
+      createdUserIds.push(reg1Data.application_id);
+      assert.equal(reg1Data.identity_account_number, 1);
+      assert.equal(reg1Data.second_account_credits_charged, 0);
+      assert.equal(reg1Data.credit_summary.service_fee_pkr, 0);
+
+      // 2nd Agent signup with same CNIC & NO payer must return 402
+      const email2 = `agt2-${Date.now()}@example.com`;
+      const reg2Payload = {
+        role: 'AGENT',
+        doc_type: 'CNIC',
+        doc_number: testCnic,
+        full_name: 'Second Paid Agent',
+        father_name: 'Test Father',
+        gender: 'Male',
+        dob: '1995-01-01',
+        email: email2,
+        phone: '03001234562',
+        whatsapp: '03001234562',
+        address: 'Main Road',
+        city: 'Lahore',
+        province: 'Punjab',
+        country: 'Pakistan',
+        password: 'StrongPassword123',
+        confirm_password: 'StrongPassword123',
+        terms_accepted: true,
+        photo_name: 'photo.jpg',
+        front_name: 'front.jpg',
+        back_name: 'back.jpg'
+      };
+      const reg2NoCredit = await fetch(`${baseUrl}/api/v1/admissions/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+        body: JSON.stringify(reg2Payload)
+      });
+      assert.equal(reg2NoCredit.status, 402);
+      assert.equal((await reg2NoCredit.json()).data.requires_credits, true);
+
+      // Wrong payer password must return 401
+      const reg2BadPw = await fetch(`${baseUrl}/api/v1/admissions/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+        body: JSON.stringify({ ...reg2Payload, payer_identifier: email1, payer_password: 'WrongPassword!' })
+      });
+      assert.equal(reg2BadPw.status, 401);
+
+      // Admin grants 120 credits + custom offer to 1st Agent
+      const grantRes = await fetch(`${baseUrl}/api/v1/admin/offers/grant`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+        body: JSON.stringify({
+          user_id: reg1Data.application_id,
+          offer_title: 'Welcome Credit Bonus',
+          credit_delta: 120,
+          custom_commission_pct: 12,
+          offer_message: 'Enjoy bonus credits for your agency.'
+        })
+      });
+      assert.equal(grantRes.status, 201);
+      assert.equal((await grantRes.json()).data.credit_balance, 120);
+
+      // Now 2nd Agent signup with valid payer succeeds and atomically debits 50 credits (leaving 70)
+      const reg2Paid = await fetch(`${baseUrl}/api/v1/admissions/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+        body: JSON.stringify({ ...reg2Payload, payer_identifier: email1, payer_password: 'StrongPassword123' })
+      });
+      assert.equal(reg2Paid.status, 201);
+      const reg2Data = (await reg2Paid.json()).data;
+      createdUserIds.push(reg2Data.application_id);
+      assert.equal(reg2Data.identity_account_number, 2);
+      assert.equal(reg2Data.second_account_credits_charged, 50);
+      const payerAfter = db.users.find((u) => u.id === reg1Data.application_id);
+      assert.equal(payerAfter.credit_balance, 70);
+
+      // Target package CRUD + duplicate
+      const mkPkg = await fetch(`${baseUrl}/api/v1/admin/target-packages`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+        body: JSON.stringify({ name: 'Test Free Plan', badge: 'FREE', is_free: true, is_default: false, min_admissions: 0, base_salary_pkr: 0, commission_pct: 10 })
+      });
+      assert.equal(mkPkg.status, 201);
+      createdPkgId = (await mkPkg.json()).data.id;
+
+      const dupPkg = await fetch(`${baseUrl}/api/v1/admin/target-packages/${createdPkgId}/duplicate`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' }
+      });
+      assert.equal(dupPkg.status, 201);
+      dupPkgId = (await dupPkg.json()).data.id;
+
+      assert.equal((await fetch(`${baseUrl}/api/v1/admin/target-packages/${dupPkgId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${adminToken}`, 'X-Requested-With': 'TGI-Portal' }
+      })).status, 200);
+      dupPkgId = null;
+
+      assert.equal((await fetch(`${baseUrl}/api/v1/admin/target-packages/${createdPkgId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${adminToken}`, 'X-Requested-With': 'TGI-Portal' }
+      })).status, 200);
+      createdPkgId = null;
+    } finally {
+      if (savedFee !== undefined) db.system_settings.set('agent_second_account_credit_fee', savedFee);
+      if (savedFree !== undefined) db.system_settings.set('agent_default_signup_free', savedFree);
+      if (savedAllow !== undefined) db.system_settings.set('allow_same_identity_second_account', savedAllow);
+      db.transactions = db.transactions.filter((t) => t.id !== applied.request_id);
+      if (createdUserIds.length) {
+        const uidSet = new Set(createdUserIds);
+        db.users = db.users.filter((u) => !uidSet.has(u.id));
+        db.identity_documents = db.identity_documents.filter((d) => !uidSet.has(d.user_id));
+        db.agent_profiles = db.agent_profiles.filter((p) => !uidSet.has(p.user_id));
+      }
+      if (createdPkgId) db.target_packages = db.target_packages.filter((p) => p.id !== createdPkgId);
+      if (dupPkgId) db.target_packages = db.target_packages.filter((p) => p.id !== dupPkgId);
+    }
+  });
 });
 
 

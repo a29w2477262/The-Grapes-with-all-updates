@@ -30,6 +30,7 @@
     "brand_title": "The Grapes Institute",
     "brand_subtitle": "IT & E-Commerce",
     "logo_url": "",
+    "favicon_url": "",
     "hero_badge": "Practical IT & E-Commerce Training",
     "hero_title": "Build Real Digital, E-Commerce & Software Skills",
     "hero_subtitle": "Train in Amazon, Shopify, Web Development, Python, SEO, and IT Foundations with flexible Online (Day/Night) and Physical (Day/Evening) batches. Verified Student & Agent Static IDs issued upon admission approval.",
@@ -301,13 +302,14 @@
       "country": "Pakistan",
       "dp_url": "",
       "short_bio": "Principal Administrator & Lead E-Commerce Mentor at The Grapes Institute.",
-      "password_hash": "scrypt$95e4a172462ee010c275309226132e0d$fd05052bfc74d8f4d214bbd292485a7252d2c5645a29296b599308b8d7a13357a372edede1813b4ddd261bd06f96ddf567119e0a335db35172e96700efb7ca8e",
+      "password_hash": null,
       "status": "ACTIVE",
       "credit_balance": 0,
       "referred_by_user_id": null,
       "referred_by_code_id": null,
       "created_at": "2026-12-14T19:19:30.157Z",
-      "updated_at": "2026-12-24T17:40:20.048Z"
+      "updated_at": "2026-12-24T17:40:20.048Z",
+      "password_changed_via_dashboard": false
     },
     {
       "whatsapp": "03048094651",
@@ -531,6 +533,8 @@
       "thumbnail_url": "/assets/images/course_ecommerce.jpg",
       "feature_video_url": "",
       "policy_video_url": "",
+      "how_to_join_video_url": "",
+      "benefits_toc_video_url": "",
       "description": "Private label, wholesale FBA, product hunting, sourcing, and Seller Central operations.",
       "description_ur": "",
       "benefits": [
@@ -566,6 +570,8 @@
       "thumbnail_url": "/assets/images/course_ecommerce.jpg",
       "feature_video_url": "",
       "policy_video_url": "",
+      "how_to_join_video_url": "",
+      "benefits_toc_video_url": "",
       "description": "eBay account management, product listing optimization, dropshipping compliance, and order fulfillment.",
       "description_ur": "",
       "benefits": [
@@ -601,6 +607,8 @@
       "thumbnail_url": "/assets/images/course_ecommerce.jpg",
       "feature_video_url": "",
       "policy_video_url": "",
+      "how_to_join_video_url": "",
+      "benefits_toc_video_url": "",
       "description": "Theme customization, local & international Shopify stores, payment gateways, and conversion apps.",
       "description_ur": "",
       "benefits": [
@@ -636,6 +644,8 @@
       "thumbnail_url": "/assets/images/course_ecommerce.jpg",
       "feature_video_url": "",
       "policy_video_url": "",
+      "how_to_join_video_url": "",
+      "benefits_toc_video_url": "",
       "description": "TikTok Shop UK/US onboarding, affiliate creator outreach, live selling, and product catalog scaling.",
       "description_ur": "",
       "benefits": [
@@ -671,6 +681,8 @@
       "thumbnail_url": "/assets/images/course_ecommerce.jpg",
       "feature_video_url": "",
       "policy_video_url": "",
+      "how_to_join_video_url": "",
+      "benefits_toc_video_url": "",
       "description": "Pakistan local marketplace seller registration, Daraz Mall branding, campaigns, and logistics.",
       "description_ur": "",
       "benefits": [
@@ -706,6 +718,8 @@
       "thumbnail_url": "/assets/images/course_ecommerce.jpg",
       "feature_video_url": "",
       "policy_video_url": "",
+      "how_to_join_video_url": "",
+      "benefits_toc_video_url": "",
       "description": "Walmart Marketplace 2-step & WFS operations, seller metrics, and multi-channel catalog sync.",
       "description_ur": "",
       "benefits": [
@@ -741,6 +755,8 @@
       "thumbnail_url": "/assets/images/course_digital_marketing.jpg",
       "feature_video_url": "",
       "policy_video_url": "",
+      "how_to_join_video_url": "",
+      "benefits_toc_video_url": "",
       "description": "On-page, technical, off-page SEO, keyword research, Google Search Console, and link authority.",
       "description_ur": "",
       "benefits": [
@@ -776,6 +792,8 @@
       "thumbnail_url": "/assets/images/course_creative_video.jpg",
       "feature_video_url": "",
       "policy_video_url": "",
+      "how_to_join_video_url": "",
+      "benefits_toc_video_url": "",
       "description": "Premiere Pro & CapCut workflows, reels pacing, color grading, motion graphics, and audio cleanup.",
       "description_ur": "",
       "benefits": [
@@ -811,6 +829,8 @@
       "thumbnail_url": "/assets/images/course_creative_video.jpg",
       "feature_video_url": "",
       "policy_video_url": "",
+      "how_to_join_video_url": "",
+      "benefits_toc_video_url": "",
       "description": "Adobe Photoshop, Illustrator, brand identity, social creatives, and print/packaging layouts.",
       "description_ur": "",
       "benefits": [
@@ -846,6 +866,8 @@
       "thumbnail_url": "/assets/images/course_creative_video.jpg",
       "feature_video_url": "",
       "policy_video_url": "",
+      "how_to_join_video_url": "",
+      "benefits_toc_video_url": "",
       "description": "Faceless channel niche selection, scriptwriting workflows, retention editing, and RPM monetization.",
       "description_ur": "",
       "benefits": [
@@ -881,6 +903,8 @@
       "thumbnail_url": "/assets/images/course_digital_marketing.jpg",
       "feature_video_url": "",
       "policy_video_url": "",
+      "how_to_join_video_url": "",
+      "benefits_toc_video_url": "",
       "description": "Market structure, price action, risk management, position sizing, and trading psychology.",
       "description_ur": "",
       "benefits": [
@@ -916,6 +940,8 @@
       "thumbnail_url": "/assets/images/course_digital_marketing.jpg",
       "feature_video_url": "",
       "policy_video_url": "",
+      "how_to_join_video_url": "",
+      "benefits_toc_video_url": "",
       "description": "Upwork & Fiverr profile positioning, winning proposals, client communication, and escrow payments.",
       "description_ur": "",
       "benefits": [
@@ -951,6 +977,8 @@
       "thumbnail_url": "/assets/images/course_digital_marketing.jpg",
       "feature_video_url": "",
       "policy_video_url": "",
+      "how_to_join_video_url": "",
+      "benefits_toc_video_url": "",
       "description": "Meta Ads Manager, Google Ads, funnel tracking, pixel setup, and local business lead generation.",
       "description_ur": "",
       "benefits": [
@@ -986,6 +1014,8 @@
       "thumbnail_url": "/assets/images/course_programming_it.jpg",
       "feature_video_url": "",
       "policy_video_url": "",
+      "how_to_join_video_url": "",
+      "benefits_toc_video_url": "",
       "description": "Core Python syntax, data structures, OOP, automation scripts, APIs, and backend logic.",
       "description_ur": "",
       "benefits": [
@@ -1021,6 +1051,8 @@
       "thumbnail_url": "/assets/images/course_programming_it.jpg",
       "feature_video_url": "",
       "policy_video_url": "",
+      "how_to_join_video_url": "",
+      "benefits_toc_video_url": "",
       "description": "Structured programming, pointers, memory fundamentals, problem solving, and university prep.",
       "description_ur": "",
       "benefits": [
@@ -1056,6 +1088,8 @@
       "thumbnail_url": "/assets/images/course_programming_it.jpg",
       "feature_video_url": "",
       "policy_video_url": "",
+      "how_to_join_video_url": "",
+      "benefits_toc_video_url": "",
       "description": "HTML5, CSS3, Tailwind, JavaScript, PHP/MySQL, REST APIs, and responsive full-stack projects.",
       "description_ur": "",
       "benefits": [
@@ -1091,6 +1125,8 @@
       "thumbnail_url": "/assets/images/course_programming_it.jpg",
       "feature_video_url": "",
       "policy_video_url": "",
+      "how_to_join_video_url": "",
+      "benefits_toc_video_url": "",
       "description": "Active Directory, DNS, DHCP, Group Policy, user administration, and local network lab setup.",
       "description_ur": "",
       "benefits": [
@@ -1126,6 +1162,8 @@
       "thumbnail_url": "/assets/images/course_programming_it.jpg",
       "feature_video_url": "",
       "policy_video_url": "",
+      "how_to_join_video_url": "",
+      "benefits_toc_video_url": "",
       "description": "Microsoft Word, Excel formulas & dashboards, PowerPoint decks, email etiquette, and Urdu/English typing.",
       "description_ur": "",
       "benefits": [
@@ -1161,6 +1199,8 @@
       "thumbnail_url": "/assets/images/course_programming_it.jpg",
       "feature_video_url": "",
       "policy_video_url": "",
+      "how_to_join_video_url": "",
+      "benefits_toc_video_url": "",
       "description": "Complete 6-month IT diploma covering office tools, internet skills, basic web, and hardware.",
       "description_ur": "",
       "benefits": [
@@ -1196,6 +1236,8 @@
       "thumbnail_url": "/assets/images/course_programming_it.jpg",
       "feature_video_url": "",
       "policy_video_url": "",
+      "how_to_join_video_url": "",
+      "benefits_toc_video_url": "",
       "description": "High-speed accurate typing, spreadsheet cleaning, CRM entry, web research, and PDF conversion.",
       "description_ur": "",
       "benefits": [
@@ -3120,7 +3162,7 @@
       "low_balance_alert": false,
       "frozen_on_pause": false,
       "status": "PAID_IN_FULL",
-      "updated_at": "2026-12-27T05:49:47.356Z"
+      "updated_at": "2026-12-27T06:03:22.296Z"
     },
     {
       "prepaid_weeks": 2,
@@ -3532,6 +3574,24 @@
   ],
   "outstanding_obligations": [],
   "billing_job_runs": [
+    {
+      "id": 21,
+      "run_code": "BRUN-1022",
+      "trigger_source": "SCHEDULER",
+      "status": "COMPLETED",
+      "summary_json": {
+        "trigger_source": "SCHEDULER",
+        "as_of_date": "2026-12-27",
+        "course_deductions": 0,
+        "course_holds": 0,
+        "service_renewals": 0,
+        "service_holds": 0,
+        "low_balance_alerts": 0,
+        "errors": []
+      },
+      "started_at": "2026-12-27T06:03:22.295Z",
+      "completed_at": "2026-12-27T06:03:22.296Z"
+    },
     {
       "id": 20,
       "run_code": "BRUN-1021",
@@ -4817,7 +4877,7 @@
     "serviceTx": 1,
     "ledger": 3,
     "obligation": 1,
-    "billingRun": 21,
+    "billingRun": 22,
     "chatConv": 1,
     "chatMsg": 1,
     "chatbotFaq": 16,

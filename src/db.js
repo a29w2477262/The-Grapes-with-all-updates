@@ -44,6 +44,10 @@ function createInitialStore() {
     ['student_first_month_fee_pct', '5.00'],
     ['student_signup_fee_pkr', '0'],
     ['agent_signup_fee_pkr', '0'],
+    ['agent_default_signup_free', '1'],
+    ['allow_same_identity_second_account', '1'],
+    ['agent_second_account_credit_fee', '100'],
+    ['student_second_account_credit_fee', '0'],
     ['course_resume_credit_fee', '50'],
     ['hourly_credit_rate', '5']
   ]);
@@ -570,6 +574,8 @@ function createInitialStore() {
       credit_cost: 500,
       base_salary_pkr: 10000,
       commission_pct: 5.0,
+      is_free: 0,
+      is_default: 0,
       is_active: 1
     },
     {
@@ -2388,11 +2394,38 @@ export function applySnapshotToDb(raw) {
       }
       if (raw.site_config.portal_navigation && typeof raw.site_config.portal_navigation === 'object') {
         const mergeTabs = (defaults, incoming) => {
-          const map = new Map((Array.isArray(incoming) ? incoming : []).map((t) => [t?.key, t]));
-          return defaults.map((d) => {
-            const ov = map.get(d.key);
-            return ov ? { ...d, label: ov.label || d.label, label_ur: ov.label_ur ?? d.label_ur, enabled: ov.enabled !== undefined ? Boolean(ov.enabled) : d.enabled } : d;
-          });
+          const defMap = new Map(defaults.map((d) => [d.key, d]));
+          const incList = Array.isArray(incoming) ? incoming.filter((t) => t && t.key) : [];
+          if (!incList.length) return defaults.slice();
+          const seen = new Set();
+          const merged = [];
+          for (const ov of incList) {
+            if (seen.has(ov.key)) continue;
+            seen.add(ov.key);
+            const d = defMap.get(ov.key);
+            if (d) {
+              merged.push({
+                ...d,
+                label: ov.label || d.label,
+                label_ur: ov.label_ur ?? d.label_ur,
+                enabled: ov.enabled !== undefined ? Boolean(ov.enabled) : d.enabled
+              });
+            } else {
+              merged.push({
+                key: String(ov.key).slice(0, 60),
+                label: String(ov.label || ov.key).slice(0, 60),
+                label_ur: String(ov.label_ur || '').slice(0, 80),
+                enabled: ov.enabled !== undefined ? Boolean(ov.enabled) : true,
+                custom: true,
+                url: typeof ov.url === 'string' ? ov.url.slice(0, 300) : '',
+                icon: typeof ov.icon === 'string' ? ov.icon.slice(0, 40) : 'extension'
+              });
+            }
+          }
+          for (const d of defaults) {
+            if (!seen.has(d.key)) merged.push(d);
+          }
+          return merged;
         };
         db.site_config.portal_navigation = {
           student_tabs: mergeTabs(defaultNav.student_tabs, raw.site_config.portal_navigation.student_tabs),
@@ -2607,6 +2640,10 @@ export function applySnapshotToDb(raw) {
     if (raw.system_settings && !raw.system_settings.agent_min_withdrawal_credits && raw.system_settings.min_withdrawal_credits) {
       db.system_settings.set('agent_min_withdrawal_credits', raw.system_settings.min_withdrawal_credits);
     }
+    if (!db.system_settings.has('agent_default_signup_free')) db.system_settings.set('agent_default_signup_free', '1');
+    if (!db.system_settings.has('allow_same_identity_second_account')) db.system_settings.set('allow_same_identity_second_account', '1');
+    if (!db.system_settings.has('agent_second_account_credit_fee')) db.system_settings.set('agent_second_account_credit_fee', '100');
+    if (!db.system_settings.has('student_second_account_credit_fee')) db.system_settings.set('student_second_account_credit_fee', '0');
 
     if (raw.admin_profile && typeof raw.admin_profile === 'object') {
       const admin = db.users.find((u) => u.role === 'ADMIN');

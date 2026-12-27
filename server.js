@@ -421,6 +421,9 @@ app.get('/*.html', (req, res, next) => {
   if (isAdminPage && !html.includes('tgi-admin-coupons.js')) {
     scriptTags.push('<script src="/assets/js/tgi-admin-coupons.js" defer></script>');
   }
+  if (isAdminPage && !html.includes('tgi-admin-offers-policies.js')) {
+    scriptTags.push('<script src="/assets/js/tgi-admin-offers-policies.js" defer></script>');
+  }
   if (!isAdminPage && !html.includes('tgi-coupon-widget.js') && (req.path.includes('Home') || req.path.includes('AdmissionsRegistration') || req.path.includes('FeeCheckout') || req.path.includes('student-dashboard') || req.path.includes('agent-dashboard'))) {
     scriptTags.push('<script src="/assets/js/tgi-coupon-widget.js" defer></script>');
   }

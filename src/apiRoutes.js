@@ -71,6 +71,22 @@ function sendErr(res, message, status = 400, errors = []) {
   return res.status(status).json({ success: false, message, data: null, errors });
 }
 
+function getRegistrationPolicies() {
+  const boolSetting = (key, defVal = '1') => {
+    const raw = String(db.system_settings.get(key) ?? defVal).trim().toLowerCase();
+    return raw === '1' || raw === 'true' || raw === 'yes';
+  };
+  return {
+    agent_default_signup_free: boolSetting('agent_default_signup_free', '1'),
+    allow_same_identity_second_account: boolSetting('allow_same_identity_second_account', '1'),
+    agent_second_account_credit_fee: safePositiveInt(db.system_settings.get('agent_second_account_credit_fee') ?? '100', 0, 100000),
+    student_second_account_credit_fee: safePositiveInt(db.system_settings.get('student_second_account_credit_fee') ?? '0', 0, 100000),
+    credit_rate_pkr: getCreditRatePkr(),
+    min_withdrawal_credits: safePositiveInt(db.system_settings.get('student_min_withdrawal_credits') || db.system_settings.get('min_withdrawal_credits') || '300', 0, 1000000),
+    agent_min_withdrawal_credits: safePositiveInt(db.system_settings.get('agent_min_withdrawal_credits') || db.system_settings.get('min_withdrawal_credits') || '500', 0, 1000000)
+  };
+}
+
 function isStrictOtpGateway() {
   return process.env.OTP_GATEWAY_STRICT === 'true';
 }
@@ -493,18 +509,10 @@ router.use(verifySameOriginMutation);
 
 // ─── AUTH & FIRST-RUN ACCOUNT CLAIM ─────────────────────────────────────────
 
-router.get('/auth/bootstrap-status', (req, res) => {
+router.get('/auth/bootstrap-status', (_req, res) => {
   const envAdminPass = (process.env.ADMIN_PASSCODE || '').trim();
   const adminUser = db.users.find((u) => u.role === 'ADMIN');
   const adminClaimed = Boolean(envAdminPass || adminUser?.password_hash);
-  const unclaimedPreviewAccounts = db.users
-    .filter((u) => u.status === 'ACTIVE' && !u.password_hash && !(u.role === 'ADMIN' && envAdminPass))
-    .map((u) => ({
-      static_id: u.static_id,
-      email: u.email,
-      role: u.role,
-      full_name: u.full_name
-    }));
 
   return sendOk(res, 'Bootstrap status loaded', {
     env_admin_configured: Boolean(envAdminPass),
@@ -514,8 +522,10 @@ router.get('/auth/bootstrap-status', (req, res) => {
       email: adminUser.email,
       full_name: adminUser.full_name
     } : null,
-    claimable_accounts: unclaimedPreviewAccounts,
-    security: getHostSecurityProfile(req)
+    security: {
+      otp_required: false,
+      two_factor_enforced: false
+    }
   });
 });
 
@@ -964,7 +974,78 @@ router.post('/admissions/register', rateLimit({ windowMs: 60_000, max: 12, keyPr
     matchedPartner.admissions_count = Number(matchedPartner.admissions_count || 0) + 1;
   }
 
-  const duplicateFlag = docHash && db.identity_documents.some((doc) => doc.doc_number_hash === docHash) ? 1 : 0;
+  const existingIdentityMatches = docHash ? db.identity_documents.filter((doc) => doc.doc_number_hash === docHash) : [];
+  const isSecondOrMoreIdentity = existingIdentityMatches.length > 0;
+  const duplicateFlag = isSecondOrMoreIdentity ? 1 : 0;
+  const policies = getRegistrationPolicies();
+  const regCreditRate = policies.credit_rate_pkr || getCreditRatePkr();
+  let requiredIdentityCredits = 0;
+  let secondAccountPayerUser = null;
+  const authedPayer = getAuthenticatedUser(req);
+
+  if (isSecondOrMoreIdentity) {
+    if (!policies.allow_same_identity_second_account) {
+      return res.status(409).json({
+        success: false,
+        message: 'A second account with the same CNIC / Bay-Form identity is currently disabled by institute policy.',
+        data: { field_errors: { doc_number: 'This identity document is already registered.' } },
+        errors: ['DUPLICATE_IDENTITY_BLOCKED'],
+        field_errors: { doc_number: 'This identity document is already registered.' }
+      });
+    }
+    requiredIdentityCredits = role === 'AGENT'
+      ? policies.agent_second_account_credit_fee
+      : policies.student_second_account_credit_fee;
+
+    if (requiredIdentityCredits > 0) {
+      const payerIdentifier = sanitizeText(req.body?.payer_identifier || '', 160);
+      const payerPassword = String(req.body?.payer_password || '');
+      if (authedPayer) {
+        secondAccountPayerUser = authedPayer;
+      } else if (payerIdentifier || payerPassword) {
+        const candidate = payerIdentifier ? findUserByEmailOrStaticId(payerIdentifier) : null;
+        if (!candidate || !candidate.password_hash || !verifyPassword(payerPassword, candidate.password_hash)) {
+          const errMsg = 'Existing account verification failed. Enter valid Email/Static ID and password to pay with credits.';
+          return res.status(401).json({
+            success: false,
+            message: errMsg,
+            data: {
+              requires_credits: true,
+              required_credits: requiredIdentityCredits,
+              required_pkr: requiredIdentityCredits * regCreditRate,
+              identity_account_number: existingIdentityMatches.length + 1,
+              apply_credits_url: '/apply-credits/ApplyCredits.html',
+              field_errors: { credit_payment: errMsg }
+            },
+            errors: ['INVALID_PAYER_CREDENTIALS'],
+            field_errors: { credit_payment: errMsg }
+          });
+        }
+        secondAccountPayerUser = candidate;
+      }
+
+      if (!secondAccountPayerUser || Number(secondAccountPayerUser.credit_balance || 0) < requiredIdentityCredits) {
+        const errMsg = secondAccountPayerUser
+          ? `2nd account with the same identity requires ${requiredIdentityCredits} Credits (Rs. ${(requiredIdentityCredits * regCreditRate).toLocaleString()} PKR). Your balance is ${Number(secondAccountPayerUser.credit_balance || 0)} Credits. Top up or apply for credits first.`
+          : `1st ${role === 'AGENT' ? 'Agent' : 'Student'} account is FREE, but a 2nd account with the same identity requires ${requiredIdentityCredits} Credits (Rs. ${(requiredIdentityCredits * regCreditRate).toLocaleString()} PKR). Verify your existing account with credits or apply for credits outside the dashboard.`;
+        return res.status(402).json({
+          success: false,
+          message: errMsg,
+          data: {
+            requires_credits: true,
+            required_credits: requiredIdentityCredits,
+            required_pkr: requiredIdentityCredits * regCreditRate,
+            identity_account_number: existingIdentityMatches.length + 1,
+            apply_credits_url: '/apply-credits/ApplyCredits.html',
+            field_errors: { credit_payment: errMsg }
+          },
+          errors: ['SECOND_ACCOUNT_CREDITS_REQUIRED'],
+          field_errors: { credit_payment: errMsg }
+        });
+      }
+    }
+  }
+
   const now = new Date().toISOString();
   const newUser = {
     id: db.counters.user++,
@@ -1143,15 +1224,41 @@ router.post('/admissions/register', rateLimit({ windowMs: 60_000, max: 12, keyPr
     });
   }
 
+  // Handle 2nd Same-Identity Account Credit Charge (server-verified & atomic)
+  let secondAccountCreditsCharged = 0;
+  if (requiredIdentityCredits > 0 && secondAccountPayerUser) {
+    const debitRes = atomicAdjustUserCredits({
+      userId: secondAccountPayerUser.id,
+      delta: -requiredIdentityCredits,
+      txType: 'SECOND_ACCOUNT_FEE',
+      amountPkr: requiredIdentityCredits * regCreditRate,
+      txReference: `2ND-ACCOUNT-${newUser.email}`,
+      status: 'VERIFIED',
+      reviewedBy: secondAccountPayerUser.id
+    });
+    if (debitRes) {
+      secondAccountCreditsCharged = requiredIdentityCredits;
+      pushNotification({
+        userId: secondAccountPayerUser.id,
+        notifType: 'PAYMENT',
+        title: '2nd Account Credit Fee Charged',
+        message: `${requiredIdentityCredits} Credits were charged from your wallet to register a 2nd account (${newUser.email}) using the same identity.`,
+        requiresAction: false,
+        createdBy: newUser.id
+      });
+    }
+  }
+
   // Handle Signup Credits Allocation & Automatic Deduction for Selected Course(s) / Service (always server-computed)
-  const creditRate = getCreditRatePkr();
+  const creditRate = regCreditRate;
   const serviceFeePkr = role === 'STUDENT'
     ? selectedEnrollments.reduce((sum, item) => sum + Number(item.fee_pkr || 0), 0)
-    : safePositiveInt(db.system_settings.get('agent_signup_fee_pkr') || '0', 0, 500000);
+    : (policies.agent_default_signup_free && !isSecondOrMoreIdentity
+        ? 0
+        : safePositiveInt(db.system_settings.get('agent_signup_fee_pkr') || '0', 0, 500000));
 
   let bonusGranted = 0;
-  let creditsDeducted = 0;
-  const authedPayer = getAuthenticatedUser(req);
+  let creditsDeducted = secondAccountCreditsCharged;
   const useSponsorWallet = Boolean(req.body?.use_sponsor_wallet && authedPayer && authedPayer.credit_balance > 0);
 
   if (matchedPromo && matchedPromo.bonus_credits > 0 && useSignupCredits) {
@@ -1244,6 +1351,8 @@ router.post('/admissions/register', rateLimit({ windowMs: 60_000, max: 12, keyPr
       role: newUser.role,
       status: newUser.status,
       duplicate_flag: Boolean(duplicateFlag),
+      identity_account_number: existingIdentityMatches.length + 1,
+      second_account_credits_charged: secondAccountCreditsCharged,
       selected_courses: selectedEnrollments,
       has_selected_courses: selectedEnrollments.length > 0,
       redirect_target: redirectTarget,
@@ -1252,6 +1361,7 @@ router.post('/admissions/register', rateLimit({ windowMs: 60_000, max: 12, keyPr
         service_fee_pkr: serviceFeePkr,
         credit_rate_pkr: creditRate,
         bonus_credits_granted: bonusGranted,
+        second_account_credits_charged: secondAccountCreditsCharged,
         credits_deducted: creditsDeducted,
         remaining_credit_balance: newUser.credit_balance,
         net_payable_pkr: netPayablePkr
@@ -1507,6 +1617,7 @@ router.get('/public/site-config', (req, res) => {
   return sendOk(res, 'Public site configuration loaded.', {
     site_config: db.site_config,
     credit_rate_pkr: getCreditRatePkr(),
+    registration_policies: getRegistrationPolicies(),
     public_media: db.media_library.filter((m) => m.is_public),
     target_packages: db.target_packages.filter((tp) => tp.is_active),
     security: sec,
@@ -1526,6 +1637,113 @@ router.get('/public/site-config', (req, res) => {
       ga4_enabled: Boolean(db.integrations.ga4_enabled && db.integrations.ga4_measurement_id)
     }
   });
+});
+
+// ─── PUBLIC APPLY FOR CREDITS (OUTSIDE DASHBOARD) ────────────────────────────
+
+router.get('/credits/public-info', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  const policies = getRegistrationPolicies();
+  const methods = db.payment_methods
+    .filter((pm) => pm.is_active && (pm.supported_for === 'ALL' || pm.supported_for === 'TOPUP' || !pm.supported_for))
+    .sort((a, b) => Number(a.sort_order || 99) - Number(b.sort_order || 99));
+  return sendOk(res, 'Public credit application info loaded.', {
+    credit_rate_pkr: policies.credit_rate_pkr,
+    registration_policies: policies,
+    payment_methods: methods,
+    site_name: db.site_config?.site_name || 'The Grapes Institute'
+  });
+});
+
+router.post('/credits/apply', rateLimit({ windowMs: 60_000, max: 10, keyPrefix: 'pub_cred_apply' }), (req, res) => {
+  const applicantName = sanitizeText(req.body?.applicant_name || '', 120);
+  const emailOrId = sanitizeText(req.body?.email_or_id || '', 160);
+  const phone = sanitizeText(req.body?.phone || '', 40);
+  const amountPkr = safePositiveInt(req.body?.amount_pkr, 0, 5000000);
+  const paymentMethodId = safePositiveInt(req.body?.payment_method_id, 0, 9999);
+  const txReference = sanitizeText(req.body?.tx_reference || '', 100);
+  const receiptName = sanitizeText(req.body?.receipt_name || '', 160);
+  const note = sanitizeText(req.body?.note || '', 400);
+
+  if (!applicantName || applicantName.length < 2) return sendErr(res, 'Full name is required.', 400);
+  if (!emailOrId || emailOrId.length < 3) return sendErr(res, 'Registered Email, Static ID, or Contact Email is required.', 400);
+  if (amountPkr < 100) return sendErr(res, 'Minimum credit application amount is Rs. 100 PKR.', 400);
+  if (!txReference || txReference.length < 4) return sendErr(res, 'Valid payment Transaction Reference / TID (min 4 characters) is required.', 400);
+
+  const method = db.payment_methods.find((pm) => pm.id === paymentMethodId && pm.is_active);
+  if (!method) return sendErr(res, 'Please select an active payment method.', 400);
+
+  const normRef = txReference.toLowerCase();
+  const duplicateTx = db.transactions.find((t) => String(t.tx_reference || '').trim().toLowerCase() === normRef);
+  if (duplicateTx) return sendErr(res, 'This Transaction Reference / TID has already been submitted.', 409);
+
+  // Server-authoritative credit conversion (never trust client-supplied credit count)
+  const creditRate = getCreditRatePkr();
+  const creditsDelta = Math.floor(amountPkr / creditRate);
+  if (creditsDelta < 1) return sendErr(res, `Amount must cover at least 1 Credit (Rs. ${creditRate} PKR).`, 400);
+
+  // Link silently to matching account if found without leaking existence
+  const matchedUser = findUserByEmailOrStaticId(emailOrId);
+  const now = new Date().toISOString();
+  const txId = db.counters.transaction++;
+  const tx = {
+    id: txId,
+    tx_code: `CR-${txId}`,
+    user_id: matchedUser ? matchedUser.id : null,
+    tx_type: 'CREDIT_TOPUP',
+    amount_pkr: amountPkr,
+    credits_delta: creditsDelta,
+    payment_method_id: method.id,
+    tx_reference: txReference,
+    receipt_name: receiptName || null,
+    status: 'PENDING',
+    source: 'PUBLIC_APPLY_CREDITS',
+    applicant_name: applicantName,
+    applicant_contact: emailOrId,
+    applicant_phone: phone || null,
+    applicant_note: note || null,
+    created_at: now,
+    reviewed_by: null,
+    reviewed_at: null
+  };
+  db.transactions.unshift(tx);
+
+  // Notify admins
+  const admins = db.users.filter((u) => u.role === 'ADMIN');
+  for (const adm of admins) {
+    pushNotification({
+      userId: adm.id,
+      notifType: 'PAYMENT',
+      title: 'New Public Credit Application',
+      message: `${applicantName} applied for ${creditsDelta} Credits (Rs. ${amountPkr.toLocaleString()} PKR) via ${method.title}. Ref: ${txReference}.`,
+      requiresAction: true,
+      createdBy: matchedUser ? matchedUser.id : adm.id
+    });
+  }
+  appendAuditLog({
+    actorId: matchedUser ? matchedUser.id : null,
+    action: 'PUBLIC_CREDIT_APPLICATION',
+    targetTable: 'transactions',
+    targetId: tx.id,
+    details: { amount_pkr: amountPkr, credits_delta: creditsDelta, payment_method: method.title, tx_reference: txReference },
+    ipAddress: req.ip
+  });
+  persistCmsState();
+
+  return sendOk(
+    res,
+    `Credit application submitted! Request #${tx.id} for ${creditsDelta} Credits (Rs. ${amountPkr.toLocaleString()} PKR) is pending Admin verification.`,
+    {
+      request_id: tx.id,
+      credits_requested: creditsDelta,
+      amount_pkr: amountPkr,
+      credit_rate_pkr: creditRate,
+      payment_method: method.title,
+      tx_reference: txReference,
+      status: 'PENDING'
+    },
+    201
+  );
 });
 
 // ─── STUDENT PORTAL ROUTES ───────────────────────────────────────────────────
@@ -1628,7 +1846,8 @@ router.get('/student/dashboard', requireAuthAllowPending, requireRole('STUDENT',
       already_booked: bookedBatchIds.includes(b.id)
     })),
     announcements: db.announcements_policies.filter((a) => a.is_active && (a.audience === 'ALL' || a.audience === 'STUDENT')),
-    portal_navigation: db.site_config.portal_navigation
+    portal_navigation: db.site_config.portal_navigation,
+    registration_policies: getRegistrationPolicies()
   });
 });
 
@@ -2307,7 +2526,8 @@ router.get('/agent/dashboard', requireAuthAllowPending, requireRole('AGENT', 'AD
     unread_notifications_count: notifications.filter((n) => !n.is_read).length,
     tickets: db.support_tickets.filter((t) => t.user_id === agentId).sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at)),
     updates: db.announcements_policies.filter((a) => a.is_active && (a.audience === 'ALL' || a.audience === 'AGENT')),
-    portal_navigation: db.site_config.portal_navigation
+    portal_navigation: db.site_config.portal_navigation,
+    registration_policies: getRegistrationPolicies()
   });
 });
 
@@ -3367,8 +3587,12 @@ router.post('/admin/transactions/:id/review', requireAdminPermission('finance', 
     if (!tx) return sendErr(res, 'Transaction not found.', 404);
     if (tx.status !== 'PENDING') return sendErr(res, 'Transaction has already been reviewed.', 409);
     const approve = Boolean(req.body?.approve);
-    const user = findUserById(tx.user_id);
-    if (!user) return sendErr(res, 'Account linked to transaction not found.', 404);
+    let user = tx.user_id ? findUserById(tx.user_id) : null;
+    if (!user && tx.applicant_contact) {
+      user = findUserByEmailOrStaticId(tx.applicant_contact);
+      if (user) tx.user_id = user.id;
+    }
+    if (!user && approve) return sendErr(res, 'No registered account matches this transaction yet. Have the applicant register first, or reject.', 404);
 
     tx.status = approve ? 'VERIFIED' : 'REJECTED';
     tx.reviewed_by = req.user.id;
@@ -3481,19 +3705,21 @@ router.post('/admin/transactions/:id/review', requireAdminPermission('finance', 
       actorName: req.user.full_name,
       actorRole: req.user.role,
       eventType: approve ? 'TRANSACTION_APPROVED' : 'TRANSACTION_REJECTED',
-      summary: `${tx.tx_code} (${tx.tx_type}, Rs. ${Number(tx.amount_pkr || 0).toLocaleString()}) ${tx.status} for ${user.full_name}.`,
-      metadata: { tx_id: tx.id, user_id: user.id, settled_count: settledObligations.length }
+      summary: `${tx.tx_code} (${tx.tx_type}, Rs. ${Number(tx.amount_pkr || 0).toLocaleString()}) ${tx.status} for ${user ? user.full_name : (tx.applicant_name || tx.applicant_contact || 'Unlinked Applicant')}.`,
+      metadata: { tx_id: tx.id, user_id: user ? user.id : null, settled_count: settledObligations.length }
     });
     persistCmsState();
-    emitWalletRefresh(user.id, { tx_code: tx.tx_code, settled_count: settledObligations.length });
-    broadcastToUser(user.id, 'tx:updated', { transaction: tx });
-    broadcastToRole('ADMIN', 'tx:updated', { transaction: tx });
-    if (user.referred_by_user_id) {
-      emitWalletRefresh(user.referred_by_user_id);
+    if (user) {
+      emitWalletRefresh(user.id, { tx_code: tx.tx_code, settled_count: settledObligations.length });
+      broadcastToUser(user.id, 'tx:updated', { transaction: tx });
+      if (user.referred_by_user_id) {
+        emitWalletRefresh(user.referred_by_user_id);
+      }
     }
+    broadcastToRole('ADMIN', 'tx:updated', { transaction: tx });
     return sendOk(res, `Transaction ${tx.tx_code} ${tx.status.toLowerCase()}.`, {
       tx,
-      user: sanitizeUserPublic(user),
+      user: user ? sanitizeUserPublic(user) : null,
       settled_obligations: settledObligations
     });
   } finally {
@@ -3690,6 +3916,10 @@ router.patch('/admin/settings', requireAdminPermission('finance', 'manage'), (re
     'student_first_month_fee_pct',
     'student_signup_fee_pkr',
     'agent_signup_fee_pkr',
+    'agent_default_signup_free',
+    'allow_same_identity_second_account',
+    'agent_second_account_credit_fee',
+    'student_second_account_credit_fee',
     'course_resume_credit_fee',
     'hourly_credit_rate'
   ];
@@ -4217,21 +4447,43 @@ const handleAdminSiteConfigUpdate = (req, res) => {
   if (b.portal_navigation && typeof b.portal_navigation === 'object') {
     const sanitizeTabList = (existingList, incomingList) => {
       if (!Array.isArray(incomingList)) return existingList;
-      const incomingByKey = new Map(incomingList.map((item) => [item?.key, item]));
-      const next = existingList.map((def) => {
-        const inc = incomingByKey.get(def.key);
-        if (!inc || typeof inc !== 'object') return def;
-        return {
-          key: def.key,
-          label: typeof inc.label === 'string' && inc.label.trim() ? sanitizeText(inc.label, 60) : def.label,
-          label_ur: typeof inc.label_ur === 'string' ? sanitizeText(inc.label_ur, 80) : (def.label_ur || ''),
-          enabled: inc.enabled !== undefined ? Boolean(inc.enabled) : Boolean(def.enabled)
-        };
-      });
+      const existingByKey = new Map(existingList.map((item) => [item?.key, item]));
+      const seen = new Set();
+      const next = [];
+      for (const inc of incomingList.slice(0, 30)) {
+        if (!inc || typeof inc !== 'object') continue;
+        const rawKey = sanitizeText(String(inc.key || '').toLowerCase().replace(/[^a-z0-9_-]/g, '_'), 50).replace(/^_+|_+$/g, '');
+        if (!rawKey || seen.has(rawKey)) continue;
+        seen.add(rawKey);
+        const def = existingByKey.get(rawKey);
+        const safeUrl = typeof inc.url === 'string' && inc.url.trim()
+          ? (safeHttpOrUploadUrl(inc.url.trim()) || (inc.url.trim().startsWith('/') || inc.url.trim().startsWith('../') ? inc.url.trim().slice(0, 300) : ''))
+          : (def?.url || '');
+        if (def) {
+          next.push({
+            ...def,
+            key: rawKey,
+            label: typeof inc.label === 'string' && inc.label.trim() ? sanitizeText(inc.label, 60) : def.label,
+            label_ur: typeof inc.label_ur === 'string' ? sanitizeText(inc.label_ur, 80) : (def.label_ur || ''),
+            enabled: inc.enabled !== undefined ? Boolean(inc.enabled) : Boolean(def.enabled),
+            ...(def.custom ? { custom: true, url: safeUrl, icon: sanitizeText(inc.icon || def.icon || 'extension', 40) } : {})
+          });
+        } else {
+          next.push({
+            key: rawKey,
+            label: sanitizeText(inc.label || rawKey, 60),
+            label_ur: sanitizeText(inc.label_ur || '', 80),
+            enabled: inc.enabled !== undefined ? Boolean(inc.enabled) : true,
+            custom: true,
+            url: safeUrl,
+            icon: sanitizeText(inc.icon || 'extension', 40) || 'extension'
+          });
+        }
+      }
       if (!next.some((t) => t.enabled) && next.length > 0) {
         next[0].enabled = true;
       }
-      return next;
+      return next.length ? next : existingList;
     };
     const curNav = db.site_config.portal_navigation || { student_tabs: [], agent_tabs: [] };
     db.site_config.portal_navigation = {
@@ -4642,26 +4894,71 @@ router.post('/admin/target-packages', requireAdminPermission('agents', 'create')
   if (!name) return sendErr(res, 'Agent offer / target name is required.', 400);
   const commRaw = Number(req.body?.commission_pct);
   const commPct = Number.isFinite(commRaw) && commRaw >= 0 && commRaw <= 50 ? Math.round(commRaw * 100) / 100 : 5;
+  const isFree = req.body?.is_free ? 1 : 0;
+  const isDefault = req.body?.is_default ? 1 : 0;
+  const thumbRaw = String(req.body?.thumbnail_url || '').trim();
+  const safeThumb = /^https?:\/\//i.test(thumbRaw) || (thumbRaw.startsWith('/') && !thumbRaw.startsWith('//')) ? sanitizeText(thumbRaw, 300) : '/assets/images/agent-offer-starter.jpg';
+  if (isDefault) {
+    db.target_packages.forEach((tp) => { tp.is_default = 0; });
+  }
   const pkg = {
     id: db.counters.targetPackage++,
     name,
-    min_admissions: safePositiveInt(req.body?.min_admissions, 4, 500),
-    credit_cost: safePositiveInt(req.body?.credit_cost, 0, 100000),
-    base_salary_pkr: safePositiveInt(req.body?.base_salary_pkr, 10000, 1000000),
+    badge: sanitizeText(req.body?.badge || '', 60),
+    tagline: sanitizeText(req.body?.tagline || '', 180),
+    description: sanitizeText(req.body?.description || '', 500),
+    thumbnail_url: safeThumb,
+    min_admissions: safePositiveInt(req.body?.min_admissions, isFree ? 0 : 4, 500),
+    credit_cost: isFree ? 0 : safePositiveInt(req.body?.credit_cost, 0, 100000),
+    base_salary_pkr: isFree ? safePositiveInt(req.body?.base_salary_pkr, 0, 1000000) : safePositiveInt(req.body?.base_salary_pkr, 10000, 1000000),
     commission_pct: commPct,
-    is_active: 1
+    is_free: isFree,
+    is_default: isDefault,
+    is_active: req.body?.is_active !== undefined ? (req.body.is_active ? 1 : 0) : 1
   };
   db.target_packages.push(pkg);
   persistCmsState();
   return sendOk(res, `Agent target offer "${pkg.name}" created.`, pkg, 201);
 });
 
+router.post('/admin/target-packages/:id/duplicate', requireAdminPermission('agents', 'create'), (req, res) => {
+  const src = db.target_packages.find((tp) => tp.id === Number(req.params.id));
+  if (!src) return sendErr(res, 'Agent target package not found.', 404);
+  const copy = {
+    ...src,
+    id: db.counters.targetPackage++,
+    name: `${src.name} (Copy)`.slice(0, 80),
+    is_default: 0,
+    is_active: 1
+  };
+  db.target_packages.push(copy);
+  persistCmsState();
+  return sendOk(res, `Duplicated "${src.name}".`, copy, 201);
+});
+
 router.patch('/admin/target-packages/:id', requireAdminPermission('agents', 'edit'), (req, res) => {
   const pkg = db.target_packages.find((tp) => tp.id === Number(req.params.id));
   if (!pkg) return sendErr(res, 'Agent target package not found.', 404);
   if (typeof req.body?.name === 'string' && req.body.name.trim()) pkg.name = sanitizeText(req.body.name, 80);
+  if (req.body?.badge !== undefined) pkg.badge = sanitizeText(req.body.badge, 60);
+  if (req.body?.tagline !== undefined) pkg.tagline = sanitizeText(req.body.tagline, 180);
+  if (req.body?.description !== undefined) pkg.description = sanitizeText(req.body.description, 500);
+  if (req.body?.thumbnail_url !== undefined) {
+    const thumbRaw = String(req.body.thumbnail_url || '').trim();
+    if (!thumbRaw) pkg.thumbnail_url = '/assets/images/agent-offer-starter.jpg';
+    else if (/^https?:\/\//i.test(thumbRaw) || (thumbRaw.startsWith('/') && !thumbRaw.startsWith('//'))) pkg.thumbnail_url = sanitizeText(thumbRaw, 300);
+  }
+  if (req.body?.is_free !== undefined) {
+    pkg.is_free = req.body.is_free ? 1 : 0;
+    if (pkg.is_free) pkg.credit_cost = 0;
+  }
+  if (req.body?.is_default !== undefined) {
+    const nextDef = req.body.is_default ? 1 : 0;
+    if (nextDef) db.target_packages.forEach((tp) => { tp.is_default = 0; });
+    pkg.is_default = nextDef;
+  }
   if (req.body?.min_admissions !== undefined) pkg.min_admissions = safePositiveInt(req.body.min_admissions, pkg.min_admissions, 500);
-  if (req.body?.credit_cost !== undefined) pkg.credit_cost = safePositiveInt(req.body.credit_cost, pkg.credit_cost, 100000);
+  if (req.body?.credit_cost !== undefined && !pkg.is_free) pkg.credit_cost = safePositiveInt(req.body.credit_cost, pkg.credit_cost, 100000);
   if (req.body?.base_salary_pkr !== undefined) pkg.base_salary_pkr = safePositiveInt(req.body.base_salary_pkr, pkg.base_salary_pkr, 1000000);
   if (req.body?.commission_pct !== undefined) {
     const c = Number(req.body.commission_pct);
@@ -4689,6 +4986,143 @@ router.delete('/admin/target-packages/:id', requireAdminPermission('agents', 'de
   const [removed] = db.target_packages.splice(idx, 1);
   persistCmsState();
   return sendOk(res, `Removed agent target offer "${removed.name}".`);
+});
+
+// ─── ADMIN POLICIES & INDIVIDUAL USER OFFER GRANTS ───────────────────────────
+
+router.get('/admin/policies', requireAdminPermission('finance', 'view'), (_req, res) => {
+  return sendOk(res, 'Registration & credit policies loaded.', getRegistrationPolicies());
+});
+
+router.patch('/admin/policies', requireAdminPermission('finance', 'manage'), (req, res) => {
+  const b = req.body || {};
+  if (b.agent_default_signup_free !== undefined) {
+    db.system_settings.set('agent_default_signup_free', b.agent_default_signup_free ? '1' : '0');
+  }
+  if (b.allow_same_identity_second_account !== undefined) {
+    db.system_settings.set('allow_same_identity_second_account', b.allow_same_identity_second_account ? '1' : '0');
+  }
+  if (b.agent_second_account_credit_fee !== undefined) {
+    db.system_settings.set('agent_second_account_credit_fee', String(safePositiveInt(b.agent_second_account_credit_fee, 0, 100000)));
+  }
+  if (b.student_second_account_credit_fee !== undefined) {
+    db.system_settings.set('student_second_account_credit_fee', String(safePositiveInt(b.student_second_account_credit_fee, 0, 100000)));
+  }
+  if (b.credit_rate_pkr !== undefined) {
+    const rate = safePositiveInt(b.credit_rate_pkr, 1, 100000);
+    db.system_settings.set('credit_rate_pkr', String(rate));
+  }
+  if (b.min_withdrawal_credits !== undefined) {
+    db.system_settings.set('student_min_withdrawal_credits', String(safePositiveInt(b.min_withdrawal_credits, 0, 1000000)));
+  }
+  if (b.agent_min_withdrawal_credits !== undefined) {
+    const val = String(safePositiveInt(b.agent_min_withdrawal_credits, 0, 1000000));
+    db.system_settings.set('agent_min_withdrawal_credits', val);
+    db.system_settings.set('min_withdrawal_credits', val);
+  }
+  const updated = getRegistrationPolicies();
+  appendAuditLog({
+    actorId: req.user.id,
+    action: 'POLICIES_UPDATED',
+    targetTable: 'system_settings',
+    targetId: 'registration_policies',
+    details: updated,
+    ipAddress: req.ip
+  });
+  persistCmsState();
+  return sendOk(res, 'Policies updated and applied live.', updated);
+});
+
+router.post('/admin/offers/grant', requireAdminPermission('agents', 'edit'), (req, res) => {
+  const userId = safePositiveInt(req.body?.user_id, 0, 10000000);
+  const targetUser = userId ? findUserById(userId) : null;
+  if (!targetUser) return sendErr(res, 'Target student or agent account not found.', 404);
+
+  const creditDelta = Math.trunc(Number(req.body?.credit_delta || 0));
+  if (!Number.isFinite(creditDelta) || Math.abs(creditDelta) > 1000000) {
+    return sendErr(res, 'Credit adjustment must be a valid number within ±1,000,000.', 400);
+  }
+
+  const offerTitle = sanitizeText(req.body?.offer_title || 'Special Offer from Admin', 160);
+  const offerMessage = sanitizeText(req.body?.offer_message || '', 800);
+  const creditRate = getCreditRatePkr();
+  let newBalance = targetUser.credit_balance;
+
+  if (creditDelta !== 0) {
+    if (creditDelta < 0 && Number(targetUser.credit_balance || 0) + creditDelta < 0) {
+      return sendErr(res, 'Cannot deduct more credits than the user currently has.', 400);
+    }
+    atomicAdjustUserCredits({
+      userId: targetUser.id,
+      delta: creditDelta,
+      txType: 'ADMIN_OFFER_GRANT',
+      amountPkr: Math.abs(creditDelta) * creditRate,
+      txReference: `OFFER-GRANT-${Date.now()}`,
+      status: 'VERIFIED',
+      reviewedBy: req.user.id
+    });
+    newBalance = targetUser.credit_balance;
+  }
+
+  let updatedTerms = null;
+  if (targetUser.role === 'AGENT' && (req.body?.custom_commission_pct !== undefined || req.body?.custom_monthly_target !== undefined || req.body?.custom_base_salary_pkr !== undefined)) {
+    let prof = db.agent_profiles.find((p) => p.user_id === targetUser.id);
+    if (!prof) {
+      prof = {
+        user_id: targetUser.id,
+        outreach_focus: '',
+        bio: '',
+        bank_verified: 0,
+        custom_commission_pct: null,
+        custom_monthly_target: null,
+        custom_base_salary_pkr: null,
+        updated_at: new Date().toISOString()
+      };
+      db.agent_profiles.push(prof);
+    }
+    if (req.body.custom_commission_pct === '' || req.body.custom_commission_pct === null) prof.custom_commission_pct = null;
+    else if (req.body.custom_commission_pct !== undefined) {
+      const c = Number(req.body.custom_commission_pct);
+      if (Number.isFinite(c) && c >= 0 && c <= 50) prof.custom_commission_pct = Math.round(c * 100) / 100;
+    }
+    if (req.body.custom_monthly_target === '' || req.body.custom_monthly_target === null) prof.custom_monthly_target = null;
+    else if (req.body.custom_monthly_target !== undefined) prof.custom_monthly_target = safePositiveInt(req.body.custom_monthly_target, 1, 500);
+    if (req.body.custom_base_salary_pkr === '' || req.body.custom_base_salary_pkr === null) prof.custom_base_salary_pkr = null;
+    else if (req.body.custom_base_salary_pkr !== undefined) prof.custom_base_salary_pkr = safePositiveInt(req.body.custom_base_salary_pkr, 0, 1000000);
+    prof.updated_at = new Date().toISOString();
+    updatedTerms = prof;
+  }
+
+  const summaryParts = [];
+  if (creditDelta > 0) summaryParts.push(`+${creditDelta} Credits granted`);
+  if (creditDelta < 0) summaryParts.push(`${creditDelta} Credits adjusted`);
+  if (updatedTerms?.custom_commission_pct != null) summaryParts.push(`Commission ${updatedTerms.custom_commission_pct}%`);
+  if (updatedTerms?.custom_base_salary_pkr != null) summaryParts.push(`Base Salary Rs. ${updatedTerms.custom_base_salary_pkr.toLocaleString()}`);
+  if (offerMessage) summaryParts.push(offerMessage);
+
+  pushNotification({
+    userId: targetUser.id,
+    notifType: 'OFFER',
+    title: offerTitle,
+    message: summaryParts.join(' • ') || 'Admin granted you a special institute offer.',
+    requiresAction: false,
+    createdBy: req.user.id
+  });
+
+  appendAuditLog({
+    actorId: req.user.id,
+    action: 'ADMIN_OFFER_GRANTED',
+    targetTable: 'users',
+    targetId: targetUser.id,
+    details: { offer_title: offerTitle, credit_delta: creditDelta, custom_terms: updatedTerms ? { custom_commission_pct: updatedTerms.custom_commission_pct, custom_monthly_target: updatedTerms.custom_monthly_target, custom_base_salary_pkr: updatedTerms.custom_base_salary_pkr } : null },
+    ipAddress: req.ip
+  });
+  persistCmsState();
+  return sendOk(res, `Offer granted to ${targetUser.full_name} (${targetUser.static_id || targetUser.email}).`, {
+    user_id: targetUser.id,
+    credit_balance: newBalance,
+    custom_terms: updatedTerms
+  }, 201);
 });
 
 router.patch('/admin/agents/:id/terms', requireAdminPermission('agents', 'edit'), (req, res) => {

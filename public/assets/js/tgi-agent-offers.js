@@ -92,10 +92,16 @@
     if (!selectedMount && !gridMount) return;
 
     let offers = DEFAULT_OFFERS.slice();
+    let regPolicies = {
+      agent_default_signup_free: true,
+      allow_same_identity_second_account: true,
+      agent_second_account_credit_fee: 100,
+      credit_rate_pkr: 10
+    };
     const params = new URLSearchParams(window.location.search);
     const paramOffer = params.get('offer') || params.get('target_package_id');
-    let selectedId = paramOffer !== null ? (paramOffer === '' || paramOffer === '0' ? '' : String(Number(paramOffer) || 1)) : '1';
-    let payoutPlan = 'monthly'; // 'monthly' | 'commission_only'
+    let selectedId = paramOffer && Number(paramOffer) > 0 ? String(Number(paramOffer)) : '';
+    let payoutPlan = selectedId ? 'monthly' : 'commission_only'; // Default option for Agents is FREE!
 
     function syncHidden() {
       if (!hiddenInput) return;
@@ -134,12 +140,17 @@
 
       const sel = getSelectedOffer();
       if (!sel) {
-        const row = el('div', 'flex items-center gap-3 p-2.5 rounded-md bg-white border border-light-outline-variant');
+        const row = el('div', 'flex items-center gap-3 p-2.5 rounded-md bg-white border border-success/50');
         row.appendChild(makeThumb(null, 'w-20 h-14 sm:w-24 sm:h-16 rounded border border-light-outline-variant shrink-0'));
         const info = el('div', 'flex-1 min-w-0 flex flex-col gap-0.5');
+        const tRow = el('div', 'flex flex-wrap items-center gap-2');
+        tRow.append(
+          el('div', 'font-title text-[14px] font-semibold text-light-on-surface', 'Free Agent Partner Plan (Default)'),
+          el('span', 'px-2 py-0.5 rounded-full bg-success-container text-on-success-container text-[10px] font-semibold', 'FREE • 0 Credits')
+        );
         info.append(
-          el('div', 'font-title text-[14px] font-semibold text-light-on-surface', 'Flexible Referral Partner (No Monthly Package)'),
-          el('div', 'text-[12px] text-light-on-surface-variant', 'Earn standard referral commission on every verified student admission with Rs. 0 monthly credit commitment.')
+          tRow,
+          el('div', 'text-[12px] text-light-on-surface-variant', '1st Agent account per CNIC / Bay-Form is completely FREE. Earn verified referral commission on every confirmed student admission.')
         );
         row.appendChild(info);
         box.appendChild(row);
@@ -193,6 +204,27 @@
       });
       foot.append(modeSwitch, fillBtn);
       box.appendChild(foot);
+
+      const feeCr = Number(regPolicies.agent_second_account_credit_fee || 0);
+      const ratePkr = Number(regPolicies.credit_rate_pkr || 10);
+      const policyNote = el('div', 'flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-md bg-white/80 border border-light-outline-variant text-[12px] text-light-on-surface-variant');
+      policyNote.appendChild(
+        el(
+          'span',
+          '',
+          regPolicies.allow_same_identity_second_account
+            ? (feeCr > 0
+                ? `Policy: 1st Agent account is ${regPolicies.agent_default_signup_free ? 'FREE' : 'standard'}. A 2nd account with the same CNIC/Bay-Form requires ${feeCr} Credits (Rs. ${(feeCr * ratePkr).toLocaleString()} PKR).`
+                : 'Policy: 1st Agent account is FREE. Same-identity additional accounts are allowed.')
+            : 'Policy: Only 1 Agent account is allowed per CNIC/Bay-Form identity.'
+        )
+      );
+      const applyCreditsLink = document.createElement('a');
+      applyCreditsLink.href = '../apply-credits/ApplyCredits.html';
+      applyCreditsLink.className = 'font-label font-semibold text-light-primary hover:underline whitespace-nowrap';
+      applyCreditsLink.textContent = 'Apply for Credits →';
+      policyNote.appendChild(applyCreditsLink);
+      box.appendChild(policyNote);
 
       selectedMount.appendChild(box);
     }
@@ -282,14 +314,14 @@
       commLeft.appendChild(makeThumb(null, 'w-14 h-12 rounded border border-light-outline-variant shrink-0'));
       const commText = el('div', 'min-w-0');
       commText.append(
-        el('div', 'font-title text-[14px] font-semibold text-light-on-surface', 'Flexible Commission-Only Option (Rs. 0 Monthly Commitment)'),
-        el('div', 'text-[12px] text-light-on-surface-variant', 'No upfront credit package required — earn standard commission on every verified referral.')
+        el('div', 'font-title text-[14px] font-semibold text-light-on-surface', 'Free Agent Plan — Default (0 Credits for 1st Account)'),
+        el('div', 'text-[12px] text-light-on-surface-variant', 'No upfront fee or monthly target required. 2nd account with the same identity is paid via Credits.')
       );
       commLeft.appendChild(commText);
       const commBtn = el(
         'button',
         `px-4 py-2 rounded font-label text-[12px] font-semibold whitespace-nowrap ${isCommOnly ? 'bg-success text-white' : 'border border-light-primary text-light-primary bg-white hover:bg-light-primary hover:text-white'}`,
-        isCommOnly ? 'Selected' : 'Choose Commission-Only'
+        isCommOnly ? 'Selected (Free Default)' : 'Choose Free Plan'
       );
       commBtn.type = 'button';
       commCard.append(commLeft, commBtn);
@@ -313,6 +345,9 @@
     fetch('/api/v1/public/site-config')
       .then((r) => r.json())
       .then((json) => {
+        if (json?.data?.registration_policies) {
+          regPolicies = { ...regPolicies, ...json.data.registration_policies };
+        }
         const tps = json?.data?.target_packages;
         if (Array.isArray(tps) && tps.length) {
           offers = tps.filter((tp) => tp && tp.is_active !== 0 && tp.is_active !== false).map((tp) => {
@@ -326,12 +361,22 @@
               description: tp.description || def.description || ''
             };
           });
-          if (payoutPlan === 'monthly' && !offers.some((o) => String(o.id) === String(selectedId))) {
-            selectedId = offers[0] ? String(offers[0].id) : '';
+          if (!paramOffer) {
+            const defPkg = offers.find((o) => Number(o.is_default) === 1);
+            if (defPkg && !regPolicies.agent_default_signup_free) {
+              selectedId = String(defPkg.id);
+              payoutPlan = 'monthly';
+            } else if (defPkg && Number(defPkg.is_free) === 1) {
+              selectedId = String(defPkg.id);
+              payoutPlan = 'monthly';
+            }
+          } else if (payoutPlan === 'monthly' && !offers.some((o) => String(o.id) === String(selectedId))) {
+            selectedId = '';
+            payoutPlan = 'commission_only';
           }
-          syncHidden();
-          renderAll();
         }
+        syncHidden();
+        renderAll();
       })
       .catch(() => {});
 

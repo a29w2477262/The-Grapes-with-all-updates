@@ -176,7 +176,6 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         </span>
         <h1 data-i18n="mobLoginTitle" class="font-headline text-headline-lg-mobile text-light-on-surface">Portal Sign In</h1>
         <p class="text-body-md text-light-on-surface-variant">Single login for Students, Agents, Faculty &amp; Staff. Routed automatically by verified role.</p>
-        <div id="securityModeBanner" class="hidden mt-1 px-2.5 py-1 rounded bg-light-surface-container-low border border-light-outline-variant text-label-sm font-label"></div>
       </div>
 
       <div id="firstRunAdminSlot" class="hidden"></div>
@@ -206,8 +205,9 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         <button type="submit" class="w-full py-3 rounded bg-light-primary text-light-on-primary font-label text-label-lg">Sign In</button>
       </form>
 
-      <div class="pt-gutter-sm border-t border-light-outline-variant text-center">
+      <div class="pt-gutter-sm border-t border-light-outline-variant flex flex-col items-center gap-2 text-center">
         <a href="../admissions-registration-mobile/AdmissionsRegistrationMobile.html" class="font-label text-label-lg text-light-primary hover:underline">New Applicant? Apply Here</a>
+        <a href="../apply-credits/ApplyCredits.html" class="font-label text-label-sm text-light-secondary hover:underline">Apply for Credits (Outside Dashboard) →</a>
       </div>
     </section>
   </main>

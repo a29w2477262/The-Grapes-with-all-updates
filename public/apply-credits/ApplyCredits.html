@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Apply for Credits — The Grapes Institute</title>
+  <meta name="description" content="Apply for account credits outside your dashboard for The Grapes Institute. View live PKR to Credit conversion and institute payment methods." />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            'light-primary': '#4A1D5E',
+            'light-primary-container': '#63297D',
+            'light-secondary': '#0F766E',
+            'light-surface': '#F7F6FA',
+            'light-surface-container-lowest': '#FFFFFF',
+            'light-surface-container-low': '#F1EEF5',
+            'light-on-surface': '#1C1622',
+            'light-on-surface-variant': '#5D5468',
+            'light-outline-variant': '#DDD6E4',
+            'success': '#15803D',
+            'success-container': '#DCFCE7',
+            'on-success-container': '#14532D',
+            'light-error': '#B91C1C',
+            'light-error-container': '#FEE2E2',
+            'light-on-error-container': '#7F1D1D'
+          },
+          fontFamily: {
+            title: ['"Archivo"', 'sans-serif'],
+            body: ['"Commissioner"', 'sans-serif'],
+            mono: ['"Source Code Pro"', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&family=Commissioner:wght@400;600&family=Source+Code+Pro:wght@600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <script src="/assets/js/api-client.js" defer></script>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased min-h-screen flex flex-col">
+  <header class="bg-light-surface-container-lowest border-b border-light-outline-variant px-4 sm:px-6 py-3.5 sticky top-0 z-30">
+    <div class="max-w-5xl mx-auto flex items-center justify-between gap-3">
+      <a href="../home/Home.html" class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-md bg-light-primary text-white flex items-center justify-center shrink-0">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">account_balance_wallet</span>
+        </div>
+        <div>
+          <div id="siteBrandTitle" class="font-title text-[16px] font-bold leading-tight">The Grapes Institute</div>
+          <div class="text-[11px] text-light-on-surface-variant">Apply for Credits</div>
+        </div>
+      </a>
+      <nav class="flex items-center gap-2 text-[13px] font-semibold">
+        <a href="../admissions-registration/AdmissionsRegistration.html" class="px-3 py-1.5 rounded-md border border-light-outline-variant bg-light-surface-container-low hover:bg-white">Sign Up</a>
+        <a href="../login/Login.html" class="px-3 py-1.5 rounded-md bg-light-primary text-white hover:bg-light-primary-container">Sign In</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 flex flex-col gap-6">
+    <section class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-5 sm:p-6 flex flex-col gap-2">
+      <h1 class="font-title text-[24px] sm:text-[30px] font-bold text-light-on-surface">Apply for Account Credits</h1>
+      <p class="text-[14px] text-light-on-surface-variant max-w-3xl">
+        No need to sign in first — transfer PKR to any official institute account below, submit your transaction reference, and our Finance Desk will credit your account once verified.
+      </p>
+      <div id="policyHighlightBar" class="mt-2 px-3.5 py-2.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant text-[13px] font-semibold text-light-on-surface">
+        Loading live credit rate &amp; registration policies...
+      </div>
+    </section>
+
+    <div class="grid grid-cols-1 lg:grid-cols-5 gap-6 items-start">
+      <!-- Payment Methods -->
+      <section class="lg:col-span-2 bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-5 flex flex-col gap-3">
+        <h2 class="font-title text-[17px] font-semibold text-light-on-surface">Official Payment Methods</h2>
+        <div id="methodsList" class="flex flex-col gap-3">
+          <p class="text-[13px] text-light-on-surface-variant">Loading active payment methods...</p>
+        </div>
+      </section>
+
+      <!-- Application Form -->
+      <section class="lg:col-span-3 bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-5 sm:p-6 flex flex-col gap-4">
+        <h2 class="font-title text-[18px] font-semibold text-light-on-surface">Submit Credit Deposit Receipt</h2>
+
+        <div id="applyStatusBanner" class="hidden rounded-lg p-3.5 text-[13px] font-semibold"></div>
+
+        <form id="applyCreditsForm" class="flex flex-col gap-3.5" novalidate>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label class="flex flex-col gap-1 text-[12px] font-semibold text-light-on-surface-variant">
+              <span>Full Name *</span>
+              <input id="acName" type="text" required placeholder="e.g. Muhammad Ali" class="px-3 py-2.5 rounded-md border border-light-outline-variant bg-white text-[14px] text-light-on-surface" />
+            </label>
+            <label class="flex flex-col gap-1 text-[12px] font-semibold text-light-on-surface-variant">
+              <span>Email or Static ID *</span>
+              <input id="acEmailOrId" type="text" required placeholder="e.g. TGI-AGT-1002 or email" class="px-3 py-2.5 rounded-md border border-light-outline-variant bg-white text-[14px] text-light-on-surface" />
+            </label>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label class="flex flex-col gap-1 text-[12px] font-semibold text-light-on-surface-variant">
+              <span>Phone / WhatsApp</span>
+              <input id="acPhone" type="tel" placeholder="e.g. 03001234567" class="px-3 py-2.5 rounded-md border border-light-outline-variant bg-white text-[14px] text-light-on-surface" />
+            </label>
+            <label class="flex flex-col gap-1 text-[12px] font-semibold text-light-on-surface-variant">
+              <span>Payment Method *</span>
+              <select id="acMethod" required class="px-3 py-2.5 rounded-md border border-light-outline-variant bg-white text-[14px] text-light-on-surface">
+                <option value="">Select payment method...</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+            <label class="flex flex-col gap-1 text-[12px] font-semibold text-light-on-surface-variant">
+              <span>Amount Sent (PKR) *</span>
+              <input id="acAmount" type="number" min="100" step="1" required value="1000" class="px-3 py-2.5 rounded-md border border-light-outline-variant bg-white text-[14px] text-light-on-surface font-mono" />
+            </label>
+            <div class="px-3.5 py-2.5 rounded-md bg-success-container text-on-success-container border border-success/30 flex items-center justify-between">
+              <span class="text-[12px] font-semibold">Estimated Credits</span>
+              <span id="acCreditsPreview" class="font-mono text-[16px] font-bold">100 Cr</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label class="flex flex-col gap-1 text-[12px] font-semibold text-light-on-surface-variant">
+              <span>Transaction Reference / TID *</span>
+              <input id="acTxRef" type="text" required placeholder="e.g. TID-88249102" class="px-3 py-2.5 rounded-md border border-light-outline-variant bg-white text-[14px] text-light-on-surface font-mono" />
+            </label>
+            <label class="flex flex-col gap-1 text-[12px] font-semibold text-light-on-surface-variant">
+              <span>Receipt Screenshot (optional)</span>
+              <input id="acReceiptFile" type="file" accept="image/*,.pdf" class="px-2.5 py-2 rounded-md border border-light-outline-variant bg-white text-[12px]" />
+            </label>
+          </div>
+
+          <label class="flex flex-col gap-1 text-[12px] font-semibold text-light-on-surface-variant">
+            <span>Note (optional)</span>
+            <textarea id="acNote" rows="2" placeholder="e.g. Credits for 2nd Agent account registration" class="px-3 py-2 rounded-md border border-light-outline-variant bg-white text-[13px] text-light-on-surface"></textarea>
+          </label>
+
+          <button id="acSubmitBtn" type="submit" class="mt-1 w-full sm:w-auto self-start px-6 py-3 rounded-md bg-light-primary text-white font-semibold text-[14px] hover:bg-light-primary-container transition-colors">
+            Submit Credit Application
+          </button>
+        </form>
+
+        <p class="text-[12px] text-light-on-surface-variant pt-2 border-t border-light-outline-variant">
+          Already have a dashboard account? You can also top up directly inside your
+          <a href="../student-dashboard/StudentDashboard.html" class="font-semibold text-light-primary hover:underline">Student Dashboard</a>
+          or
+          <a href="../agent-dashboard/AgentDashboard.html" class="font-semibold text-light-primary hover:underline">Agent Dashboard</a>.
+        </p>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    (() => {
+      'use strict';
+      let creditRate = 10;
+
+      function el(tag, cls, text) {
+        const node = document.createElement(tag);
+        if (cls) node.className = cls;
+        if (text !== undefined && text !== null) node.textContent = String(text);
+        return node;
+      }
+
+      function showBanner(msg, ok) {
+        const b = document.getElementById('applyStatusBanner');
+        if (!b) return;
+        b.className = ok
+          ? 'rounded-lg p-3.5 text-[13px] font-semibold bg-success-container text-on-success-container border border-success/40'
+          : 'rounded-lg p-3.5 text-[13px] font-semibold bg-light-error-container text-light-on-error-container border border-light-error/30';
+        b.textContent = msg;
+        b.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+
+      function updatePreview() {
+        const amt = Number(document.getElementById('acAmount')?.value || 0);
+        const cr = amt > 0 && creditRate > 0 ? Math.floor(amt / creditRate) : 0;
+        const out = document.getElementById('acCreditsPreview');
+        if (out) out.textContent = `${cr.toLocaleString()} Cr`;
+      }
+
+      async function loadInfo() {
+        try {
+          const res = await fetch('/api/v1/credits/public-info');
+          const json = await res.json();
+          const d = json?.data || {};
+          creditRate = Number(d.credit_rate_pkr || 10) || 10;
+          if (d.site_name) document.getElementById('siteBrandTitle').textContent = d.site_name;
+
+          const pol = d.registration_policies || {};
+          const bar = document.getElementById('policyHighlightBar');
+          const secondCr = Number(pol.agent_second_account_credit_fee || 0);
+          bar.textContent = `Live Rate: Rs. ${creditRate} PKR = 1 Credit • 1st Agent account is ${pol.agent_default_signup_free !== false ? 'FREE' : 'standard'}${secondCr > 0 ? ` • 2nd Same-Identity Agent account: ${secondCr} Credits (Rs. ${(secondCr * creditRate).toLocaleString()} PKR)` : ''}`;
+
+          const methods = Array.isArray(d.payment_methods) ? d.payment_methods : [];
+          const list = document.getElementById('methodsList');
+          const sel = document.getElementById('acMethod');
+          list.textContent = '';
+          sel.textContent = '';
+          const opt0 = el('option', '', 'Select payment method...');
+          opt0.value = '';
+          sel.appendChild(opt0);
+
+          if (!methods.length) {
+            list.appendChild(el('p', 'text-[13px] text-light-on-surface-variant', 'No active payment methods configured yet. Contact admissions desk.'));
+          } else {
+            for (const m of methods) {
+              const opt = el('option', '', `${m.title} (${m.provider_name || m.method_type})`);
+              opt.value = String(m.id);
+              sel.appendChild(opt);
+
+              const card = el('div', 'p-3.5 rounded-lg border border-light-outline-variant bg-light-surface-container-low/60 flex flex-col gap-1.5');
+              card.appendChild(el('div', 'font-semibold text-[14px] text-light-on-surface', m.title));
+              if (m.account_title) card.appendChild(el('div', 'text-[12px] text-light-on-surface-variant', `Title: ${m.account_title}`));
+              if (m.account_number || m.account_details) {
+                const row = el('div', 'flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded border border-light-outline-variant');
+                row.appendChild(el('span', 'font-mono text-[12px] text-light-on-surface break-all', m.account_number || m.account_details));
+                const copyBtn = el('button', 'px-2 py-0.5 rounded bg-light-primary text-white text-[11px] font-semibold shrink-0', 'Copy');
+                copyBtn.type = 'button';
+                copyBtn.addEventListener('click', () => {
+                  navigator.clipboard?.writeText(String(m.account_number || m.account_details || '')).catch(() => {});
+                  copyBtn.textContent = 'Copied!';
+                  setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1500);
+                });
+                row.appendChild(copyBtn);
+                card.appendChild(row);
+              }
+              if (m.instructions) card.appendChild(el('div', 'text-[11px] text-light-on-surface-variant', m.instructions));
+              if (m.qr_code_url && (/^https?:\/\//i.test(m.qr_code_url) || (m.qr_code_url.startsWith('/') && !m.qr_code_url.startsWith('//')))) {
+                const img = document.createElement('img');
+                img.src = m.qr_code_url;
+                img.alt = `${m.title} QR`;
+                img.className = 'w-28 h-28 object-contain rounded border border-light-outline-variant bg-white p-1 mt-1';
+                card.appendChild(img);
+              }
+              list.appendChild(card);
+            }
+          }
+          updatePreview();
+        } catch (_err) {
+          showBanner('Could not load live payment methods. Please refresh.', false);
+        }
+      }
+
+      document.getElementById('acAmount')?.addEventListener('input', updatePreview);
+      document.getElementById('applyCreditsForm')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = document.getElementById('acSubmitBtn');
+        const payload = {
+          applicant_name: document.getElementById('acName').value.trim(),
+          email_or_id: document.getElementById('acEmailOrId').value.trim(),
+          phone: document.getElementById('acPhone').value.trim(),
+          payment_method_id: Number(document.getElementById('acMethod').value || 0),
+          amount_pkr: Number(document.getElementById('acAmount').value || 0),
+          tx_reference: document.getElementById('acTxRef').value.trim(),
+          receipt_name: document.getElementById('acReceiptFile')?.files?.[0]?.name || '',
+          note: document.getElementById('acNote').value.trim()
+        };
+        if (!payload.applicant_name || !payload.email_or_id || !payload.payment_method_id || !payload.tx_reference) {
+          return showBanner('Please fill Full Name, Email/Static ID, Payment Method, and Transaction Reference / TID.', false);
+        }
+        btn.disabled = true;
+        btn.textContent = 'Submitting...';
+        try {
+          const res = await fetch('/api/v1/credits/apply', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'TGI-Portal' },
+            body: JSON.stringify(payload)
+          });
+          const json = await res.json();
+          if (!res.ok || !json.success) {
+            return showBanner(json.message || 'Could not submit credit application.', false);
+          }
+          showBanner(json.message || 'Credit application submitted and pending verification.', true);
+          e.target.reset();
+          document.getElementById('acAmount').value = '1000';
+          updatePreview();
+        } catch (_err) {
+          showBanner('Network error submitting credit application. Please retry.', false);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = 'Submit Credit Application';
+        }
+      });
+
+      document.addEventListener('DOMContentLoaded', loadInfo);
+    })();
+  </script>
+</body>
+</html>

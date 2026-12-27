@@ -108,6 +108,8 @@
     getPaymentMethods: () => apiRequest('/payments/methods'),
     checkoutFee: (data) => apiRequest('/payments/checkout', { method: 'POST', body: data }),
     getPublicSiteConfig: () => apiRequest('/public/site-config'),
+    getPublicCreditsInfo: () => apiRequest('/credits/public-info'),
+    applyForCredits: (data) => apiRequest('/credits/apply', { method: 'POST', body: data }),
 
     // Student
     studentDashboard: () => apiRequest('/student/dashboard'),
@@ -239,8 +241,12 @@
     adminUpdateAnnouncement: (id, data) => apiRequest(`/admin/updates/${id}`, { method: 'PATCH', body: data }),
     adminDeleteUpdate: (id) => apiRequest(`/admin/updates/${id}`, { method: 'DELETE' }),
     adminCreateTargetPackage: (data) => apiRequest('/admin/target-packages', { method: 'POST', body: data }),
+    adminDuplicateTargetPackage: (id) => apiRequest(`/admin/target-packages/${id}/duplicate`, { method: 'POST', body: {} }),
     adminUpdateTargetPackage: (id, data) => apiRequest(`/admin/target-packages/${id}`, { method: 'PATCH', body: data }),
     adminDeleteTargetPackage: (id) => apiRequest(`/admin/target-packages/${id}`, { method: 'DELETE' }),
+    adminGetPolicies: () => apiRequest('/admin/policies'),
+    adminUpdatePolicies: (data) => apiRequest('/admin/policies', { method: 'PATCH', body: data }),
+    adminGrantOffer: (data) => apiRequest('/admin/offers/grant', { method: 'POST', body: data }),
     adminUpdateAgentTerms: (id, data) => apiRequest(`/admin/agents/${id}/terms`, { method: 'PATCH', body: data }),
     adminPayoutAgentSalary: (id) => apiRequest(`/admin/agents/${id}/payout-salary`, { method: 'POST', body: {} }),
     adminSendNotification: (data) => apiRequest('/admin/notifications', { method: 'POST', body: data }),
@@ -913,20 +919,10 @@
       mobOpenResetBtn.addEventListener('click', () => mobResetBox.classList.toggle('hidden'));
     }
 
-    // Host Security Banner + First-Login Admin Claim & Preview Account Claim
+    // First-Login Admin Setup (shown only when the principal Admin account is unclaimed)
     window.TGIApi.bootstrapStatus().then((res) => {
-      const security = res.data?.security;
       const secBanner = document.getElementById('securityModeBanner');
-      if (secBanner && security) {
-        secBanner.classList.remove('hidden');
-        if (security.is_local_host) {
-          secBanner.className = 'mt-1 px-3 py-1.5 rounded bg-success-container text-on-success-container text-label-sm font-label';
-          secBanner.textContent = `Localhost / Local IP (${security.hostname}) — Direct password login active`;
-        } else {
-          secBanner.className = 'mt-1 px-3 py-1.5 rounded bg-light-surface-container-low text-light-on-surface text-label-sm font-label';
-          secBanner.textContent = `Hosted Domain (${security.hostname}) — Direct password login active`;
-        }
-      }
+      if (secBanner) secBanner.remove();
 
       const adminSlot = document.getElementById('firstRunAdminSlot');
       const adminAcc = !res.data?.admin_claimed ? res.data?.admin_account : null;
@@ -985,47 +981,6 @@
         });
       }
 
-      const claimable = (res.data?.claimable_accounts || []).filter((a) => a.role !== 'ADMIN');
-      if (!claimable.length) return;
-
-      const box = el('div', 'mt-2 p-4 rounded-md bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-2');
-      box.id = 'firstRunClaimBox';
-      box.appendChild(el('div', 'font-title text-title-md text-light-on-surface', 'Other Unclaimed Preview Accounts'));
-      box.appendChild(el('p', 'text-body-md text-light-on-surface-variant', 'Optional: activate an initial Student, Agent, or Faculty preview account once:'));
-
-      const select = el('select', 'w-full px-3 py-2 rounded bg-white border border-light-outline-variant text-body-md');
-      for (const acc of claimable) {
-        const opt = document.createElement('option');
-        opt.value = acc.static_id || acc.email;
-        opt.textContent = `${acc.role}: ${acc.full_name} (${acc.static_id || acc.email})`;
-        select.appendChild(opt);
-      }
-      box.appendChild(select);
-
-      const claimPass = document.createElement('input');
-      claimPass.type = 'password';
-      claimPass.placeholder = 'Set password (min 6 characters)';
-      claimPass.className = 'w-full px-3 py-2 rounded bg-white border border-light-outline-variant text-body-md';
-      box.appendChild(claimPass);
-
-      const claimBtn = el('button', 'w-full py-2 rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:opacity-95', 'Claim Password & Sign In');
-      claimBtn.type = 'button';
-      const claimMsg = el('p', 'hidden text-body-md');
-      box.appendChild(claimBtn);
-      box.appendChild(claimMsg);
-
-      claimBtn.addEventListener('click', async () => {
-        try {
-          const out = await window.TGIApi.claimAccount(select.value, claimPass.value);
-          showBanner(claimMsg, out.message, false);
-          const role = out.data?.user?.role || 'STUDENT';
-          window.location.href = portalPathForRole(role, mobile);
-        } catch (err) {
-          showBanner(claimMsg, err.message, true);
-        }
-      });
-
-      cleanForm.parentNode.insertBefore(box, cleanForm.nextSibling);
     }).catch(() => {});
 
     let pending2faChallengeId = '';
@@ -1570,6 +1525,8 @@
         shift_slot: shiftSlot,
         outreach_focus: document.getElementById('regAgentOutreach')?.value || '',
         iban_or_wallet: document.getElementById('regAgentWallet')?.value || '',
+        payer_identifier: document.getElementById('regPayerIdentifier')?.value?.trim() || undefined,
+        payer_password: document.getElementById('regPayerPassword')?.value || undefined,
         referral_code: refCodeVal
       };
 
@@ -1599,12 +1556,51 @@
         window.location.href = `${dashUrl}?welcome=1`;
         return;
       } catch (err) {
-        if (err.fieldErrors && Object.keys(err.fieldErrors).length > 0) {
+        if (err.data?.requires_credits) {
+          let payerBox = document.getElementById('regSecondAccountCreditBox');
+          if (!payerBox) {
+            payerBox = document.createElement('div');
+            payerBox.id = 'regSecondAccountCreditBox';
+            payerBox.className = 'p-4 rounded-lg border border-warning bg-warning-container/40 flex flex-col gap-3 my-3';
+            const title = document.createElement('div');
+            title.className = 'font-title text-[14px] font-semibold text-light-on-surface';
+            title.textContent = '2nd Account Credit Payment Required';
+            const msg = document.createElement('p');
+            msg.id = 'regSecondAccountCreditMsg';
+            msg.className = 'text-[13px] text-light-on-surface';
+            const grid = document.createElement('div');
+            grid.className = 'grid grid-cols-1 sm:grid-cols-2 gap-2';
+            const idInput = document.createElement('input');
+            idInput.id = 'regPayerIdentifier';
+            idInput.type = 'text';
+            idInput.placeholder = 'Existing Email or Static ID';
+            idInput.className = 'px-3 py-2 rounded border border-light-outline bg-white text-[13px]';
+            const pwInput = document.createElement('input');
+            pwInput.id = 'regPayerPassword';
+            pwInput.type = 'password';
+            pwInput.placeholder = 'Existing Account Password';
+            pwInput.className = 'px-3 py-2 rounded border border-light-outline bg-white text-[13px]';
+            grid.append(idInput, pwInput);
+            const actions = document.createElement('div');
+            actions.className = 'flex flex-wrap items-center gap-3 text-[12px]';
+            const applyLink = document.createElement('a');
+            applyLink.href = '../apply-credits/ApplyCredits.html';
+            applyLink.className = 'inline-flex items-center gap-1 px-3 py-1.5 rounded bg-light-primary text-white font-semibold hover:bg-light-primary-container';
+            applyLink.textContent = 'Need Credits? Apply Outside Dashboard →';
+            actions.appendChild(applyLink);
+            payerBox.append(title, msg, grid, actions);
+            submitBtn?.parentNode?.insertBefore(payerBox, submitBtn);
+          }
+          const msgEl = document.getElementById('regSecondAccountCreditMsg');
+          if (msgEl) msgEl.textContent = err.message || 'This identity already has an account. Enter your existing account credentials with sufficient credits to proceed.';
+          payerBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        if (err.fieldErrors && Object.keys(err.fieldErrors).length > 0 && !err.data?.requires_credits) {
           applyFieldErrors(err.fieldErrors);
         } else if (banner) {
           banner.className = 'p-gutter-md rounded-md bg-light-error-container text-light-on-error-container flex items-center gap-gutter-sm';
           banner.textContent = trPhrase(err.message);
-          banner.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          if (!err.data?.requires_credits) banner.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
       } finally {
         isSubmitting = false;

@@ -193,7 +193,6 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         <p data-i18n="loginSub" class="text-body-md text-light-on-surface-variant">
           One secure sign-in for Students, Agents, Instructors, and Staff. Your workspace loads automatically according to your verified account role.
         </p>
-        <div id="securityModeBanner" class="hidden mt-1 px-3 py-1.5 rounded bg-light-surface-container-low border border-light-outline-variant text-label-sm font-label"></div>
       </div>
 
       <div id="firstRunAdminSlot" class="hidden"></div>
@@ -231,9 +230,15 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         </button>
       </form>
 
-      <div class="pt-gutter-md border-t border-light-outline-variant flex items-center justify-between text-body-md">
-        <span class="text-light-on-surface-variant">New applicant?</span>
-        <a href="../admissions-registration/AdmissionsRegistration.html" class="font-label text-label-lg text-light-primary hover:underline">Apply for Admission →</a>
+      <div class="pt-gutter-md border-t border-light-outline-variant flex flex-col gap-2 text-body-md">
+        <div class="flex items-center justify-between">
+          <span class="text-light-on-surface-variant">New applicant?</span>
+          <a href="../admissions-registration/AdmissionsRegistration.html" class="font-label text-label-lg text-light-primary hover:underline">Apply for Admission →</a>
+        </div>
+        <div class="flex items-center justify-between text-[13px]">
+          <span class="text-light-on-surface-variant">Need credits before signing in?</span>
+          <a href="../apply-credits/ApplyCredits.html" class="font-label font-semibold text-light-secondary hover:underline">Apply for Credits →</a>
+        </div>
       </div>
     </section>
   </main>
