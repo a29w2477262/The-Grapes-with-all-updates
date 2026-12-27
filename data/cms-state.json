@@ -303,7 +303,6 @@
       "dp_url": "",
       "short_bio": "Principal Administrator & Lead E-Commerce Mentor at The Grapes Institute.",
       "password_hash": null,
-      "admin_role_key": "SUPER_ADMIN",
       "status": "ACTIVE",
       "credit_balance": 0,
       "referred_by_user_id": null,

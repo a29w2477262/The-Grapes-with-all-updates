@@ -73,7 +73,6 @@ function createInitialStore() {
       dp_url: '',
       short_bio: 'Principal Administrator & Lead E-Commerce Mentor at The Grapes Institute.',
       password_hash: null,
-      admin_role_key: 'SUPER_ADMIN',
       status: 'ACTIVE',
       two_factor_enabled: false,
       two_factor_channel: 'EMAIL',

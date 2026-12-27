@@ -95,11 +95,7 @@
     logout: () => apiRequest('/auth/logout', { method: 'POST' }),
     me: () => apiRequest('/auth/me'),
     bootstrapStatus: () => apiRequest('/auth/bootstrap-status'),
-    claimAccount: (identifier, password, profile) =>
-      apiRequest('/auth/claim-account', {
-        method: 'POST',
-        body: { identifier, password, ...(profile && typeof profile === 'object' ? profile : {}) }
-      }),
+    claimAccount: (identifier, password) => apiRequest('/auth/claim-account', { method: 'POST', body: { identifier, password } }),
     forgotPassword: (identifier) => apiRequest('/auth/forgot-password', { method: 'POST', body: { identifier } }),
     resetPassword: (identifier, code, new_password) =>
       apiRequest('/auth/reset-password', { method: 'POST', body: { identifier, code, new_password } }),
