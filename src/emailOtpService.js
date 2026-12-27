@@ -18,16 +18,16 @@ export const PROVIDER_PRESETS = {
     smtp_host: 'smtp.hostinger.com',
     smtp_port: 465,
     encryption: 'TLS',
-    default_sender: 'noreply@thegrapesofficial.com',
-    guidance: 'Use your full Hostinger mailbox (e.g., noreply@thegrapesofficial.com) on port 465 SSL/TLS or 587 STARTTLS.'
+    default_sender: 'administration@thegrapesofficial.com',
+    guidance: 'Use your full Hostinger mailbox (e.g., administration@thegrapesofficial.com) on port 465 SSL/TLS or 587 STARTTLS.'
   },
   TITAN: {
     label: 'Titan Email (smtp.titan.email)',
     smtp_host: 'smtp.titan.email',
     smtp_port: 587,
     encryption: 'STARTTLS',
-    default_sender: 'noreply@thegrapesofficial.com',
-    guidance: 'Use your full Titan Business mailbox (e.g., noreply@thegrapesofficial.com) on port 587 STARTTLS (or 465 SSL/TLS).'
+    default_sender: 'administration@thegrapesofficial.com',
+    guidance: 'Use your full Titan Business mailbox (e.g., administration@thegrapesofficial.com) on port 587 STARTTLS (or 465 SSL/TLS).'
   },
   GMAIL: {
     label: 'Gmail SMTP (App Password)',
@@ -42,7 +42,7 @@ export const PROVIDER_PRESETS = {
     smtp_host: 'smtp.gmail.com',
     smtp_port: 587,
     encryption: 'STARTTLS',
-    default_sender: 'noreply@thegrapesofficial.com',
+    default_sender: 'administration@thegrapesofficial.com',
     guidance: 'Authenticate with your Google Workspace mailbox + App Password or SMTP Relay host and publish SPF + DKIM TXT records in DNS.'
   },
   CUSTOM_SMTP: {
@@ -50,7 +50,7 @@ export const PROVIDER_PRESETS = {
     smtp_host: '',
     smtp_port: 587,
     encryption: 'STARTTLS',
-    default_sender: 'noreply@thegrapesofficial.com',
+    default_sender: 'administration@thegrapesofficial.com',
     guidance: 'Enter your mail server hostname, port (465 TLS / 587 STARTTLS), and authenticated mailbox credentials.'
   }
 };
@@ -112,7 +112,7 @@ export function classifySmtpError(err, passInspection = null) {
     return { category: 'AUTH_FAILED', message: `SMTP authentication rejected (${msg}). Verify full mailbox email as username and exact mailbox/app password.` };
   }
   if (responseCode === 550 || responseCode === 553 || lower.includes('sender') && lower.includes('reject')) {
-    return { category: 'SENDER_REJECTED', message: `Sender address rejected by mail server (${msg}). Match From Email to authenticated mailbox (e.g., noreply@thegrapesofficial.com).` };
+    return { category: 'SENDER_REJECTED', message: `Sender address rejected by mail server (${msg}). Match From Email to authenticated mailbox (e.g., administration@thegrapesofficial.com).` };
   }
   if (responseCode === 421 || responseCode === 454 || lower.includes('rate limit') || lower.includes('too many')) {
     return { category: 'RATE_LIMITED', message: `SMTP provider rate limit reached (${msg}). Retry after a short wait.` };
@@ -158,8 +158,8 @@ export function getPublicEmailSettings() {
     health_code: healthCode,
     smtp_pass_masked: hasPass ? maskSecret('configured') : '',
     sender_name: cfg.sender_name || 'The Grapes Institute',
-    sender_email: cfg.sender_email || 'noreply@thegrapesofficial.com',
-    reply_to: cfg.reply_to || cfg.sender_email || 'noreply@thegrapesofficial.com',
+    sender_email: cfg.sender_email || 'administration@thegrapesofficial.com',
+    reply_to: cfg.reply_to || cfg.sender_email || 'administration@thegrapesofficial.com',
     dns_domain: domain,
     dkim_selector: selector,
     is_configured: Boolean(cfg.is_configured && cfg.smtp_host && cfg.smtp_user && hasPass),
@@ -239,8 +239,8 @@ export function updateEmailSettings(input = {}, actorId = 1) {
   cfg.smtp_pass_enc = nextPassEnc;
   cfg.last_password_status = passwordStatus;
   cfg.sender_name = sanitizeText(input.sender_name ?? cfg.sender_name, 120) || 'The Grapes Institute';
-  cfg.sender_email = nextSenderEmail || (isValidEmail(nextUser) ? nextUser.toLowerCase() : '') || cfg.sender_email || 'noreply@thegrapesofficial.com';
-  cfg.reply_to = nextReplyTo || cfg.sender_email || 'noreply@thegrapesofficial.com';
+  cfg.sender_email = nextSenderEmail || (isValidEmail(nextUser) ? nextUser.toLowerCase() : '') || cfg.sender_email || 'administration@thegrapesofficial.com';
+  cfg.reply_to = nextReplyTo || cfg.sender_email || 'administration@thegrapesofficial.com';
   cfg.dns_domain = sanitizeText(input.dns_domain ?? cfg.dns_domain, 120)
     || (cfg.sender_email.includes('@') ? cfg.sender_email.split('@')[1] : 'thegrapesofficial.com');
   cfg.dkim_selector = sanitizeText(input.dkim_selector ?? cfg.dkim_selector, 40) || 'tgi';

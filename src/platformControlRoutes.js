@@ -580,7 +580,7 @@ router.post('/admin/email-settings/test-send', verifySameOriginMutation, require
     const out = await sendTransactionalEmail({
       to,
       subject: 'The Grapes Institute — SMTP Verification Test Email',
-      text: `Assalam-o-Alaikum! This test email confirms live SMTP delivery from ${db.email_settings?.sender_email || 'noreply@thegrapesofficial.com'} at ${new Date().toISOString()}.`,
+      text: `Assalam-o-Alaikum! This test email confirms live SMTP delivery from ${db.email_settings?.sender_email || 'administration@thegrapesofficial.com'} at ${new Date().toISOString()}.`,
       templateType: 'TEST_EMAIL',
       flow: 'ADMIN_TEST'
     });

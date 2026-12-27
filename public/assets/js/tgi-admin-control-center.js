@@ -1291,12 +1291,12 @@
     const eHost = inp('', { placeholder: 'smtp.hostinger.com' });
     const ePort = inp('', { type: 'number', min: 1, max: 65535, value: 465 });
     const eEnc = makeSelect([['TLS', 'TLS (SSL 465)'], ['STARTTLS', 'STARTTLS (587)'], ['NONE', 'None']], 'TLS');
-    const eUser = inp('', { placeholder: 'noreply@thegrapesofficial.com' });
+    const eUser = inp('', { placeholder: 'administration@thegrapesofficial.com' });
     const ePass = inp('', { type: 'password', placeholder: 'Leave blank to keep existing saved password' });
     const eClearPass = makeCheckbox('Clear Saved SMTP Password (wipe stored secret)', false);
     const eSenderName = inp('', { value: 'The Grapes Institute' });
-    const eSenderEmail = inp('', { placeholder: 'noreply@thegrapesofficial.com' });
-    const eReplyTo = inp('', { placeholder: 'support@thegrapesofficial.com' });
+    const eSenderEmail = inp('', { placeholder: 'administration@thegrapesofficial.com' });
+    const eReplyTo = inp('', { placeholder: 'administration@thegrapesofficial.com' });
     const eDnsDomain = inp('', { placeholder: 'thegrapesofficial.com' });
     const statusPill = el('div', 'text-[12px] font-semibold text-light-on-surface-variant', '');
     const diagBox = el('div', 'p-3 rounded border border-light-outline-variant bg-white text-[12px] flex flex-col gap-1', '');
@@ -1403,7 +1403,7 @@
           : `Saved (${es.smtp_pass_masked}) — leave blank to retain`)
         : 'Enter SMTP password / App password';
       eSenderName.value = es.sender_name || 'The Grapes Institute';
-      eSenderEmail.value = es.sender_email || 'noreply@thegrapesofficial.com';
+      eSenderEmail.value = es.sender_email || 'administration@thegrapesofficial.com';
       eReplyTo.value = es.reply_to || '';
       eDnsDomain.value = es.dns_domain || 'thegrapesofficial.com';
 
